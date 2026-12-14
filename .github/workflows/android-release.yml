@@ -1,0 +1,136 @@
+name: Build Signed Android APK & AAB
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  android-release:
+    name: Build & Publish ALFA EDITOR PRO Android Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install web dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Typecheck & Build production web bundle
+        run: |
+          npm run lint
+          npm run build
+
+      - name: Sync Capacitor Android assets
+        run: npx cap sync android
+
+      - name: Set up Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK platforms & build-tools
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare Release Keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          KEYSTORE_FILE="${{ github.workspace }}/android/release-keystore.jks"
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$KEYSTORE_FILE"
+            echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASSWORD=$STORE_PASS" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
+            echo "SIGNING_MODE=production-secret" >> "$GITHUB_ENV"
+            echo "Using repository secret keystore."
+          else
+            CI_PASS="alfa-ci-release-key-2026"
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_FILE" \
+              -storetype PKCS12 \
+              -alias "alfa-editor-pro" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$CI_PASS" -keypass "$CI_PASS" \
+              -dname "CN=ALFA EDITOR PRO, OU=Mobile, O=ALFA Studio, L=Kolkata, ST=WB, C=IN"
+            echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASSWORD=$CI_PASS" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=alfa-editor-pro" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=$CI_PASS" >> "$GITHUB_ENV"
+            echo "SIGNING_MODE=ci-auto-signed" >> "$GITHUB_ENV"
+            echo "Generated CI release keystore (add ANDROID_KEYSTORE_BASE64 secrets for permanent Play Store signing)."
+          fi
+
+      - name: Build Signed Release APK & AAB
+        working-directory: android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleRelease bundleRelease --no-daemon --stacktrace
+
+      - name: Verify APK Signature & Package Release Files
+        run: |
+          mkdir -p release-outputs
+          APK_SRC=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          AAB_SRC=$(find android/app/build/outputs/bundle/release -name "*.aab" | head -n 1)
+          test -f "$APK_SRC"
+          test -f "$AAB_SRC"
+
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --verbose "$APK_SRC"
+          fi
+
+          TAG_VER="v1.0.${{ github.run_number }}"
+          cp "$APK_SRC" "release-outputs/ALFA-EDITOR-PRO-${TAG_VER}.apk"
+          cp "$AAB_SRC" "release-outputs/ALFA-EDITOR-PRO-${TAG_VER}.aab"
+          ls -lh release-outputs/
+
+      - name: Upload APK & AAB Workflow Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: alfa-editor-pro-android-${{ github.run_number }}
+          path: release-outputs/*
+          retention-days: 90
+
+      - name: Publish GitHub Release (APK & AAB)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: ALFA EDITOR PRO v1.0.${{ github.run_number }}
+          draft: false
+          prerelease: false
+          body: |
+            ## ALFA EDITOR PRO Android Release (v1.0.${{ github.run_number }})
+
+            - **Direct Android Install:** Download `ALFA-EDITOR-PRO-v1.0.${{ github.run_number }}.apk`
+            - **Google Play Store Bundle:** `ALFA-EDITOR-PRO-v1.0.${{ github.run_number }}.aab`
+            - **Signing Mode:** `${{ env.SIGNING_MODE }}`
+          files: |
+            release-outputs/ALFA-EDITOR-PRO-v1.0.${{ github.run_number }}.apk
+            release-outputs/ALFA-EDITOR-PRO-v1.0.${{ github.run_number }}.aab
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

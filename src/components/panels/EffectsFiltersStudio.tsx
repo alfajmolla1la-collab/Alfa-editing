@@ -1,0 +1,1656 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  Check,
+  Copy,
+  Diamond,
+  Download,
+  Heart,
+  Layers,
+  Palette,
+  Pause,
+  Play,
+  Plus,
+  RotateCcw,
+  Search,
+  Sliders,
+  Sparkles,
+  SplitSquareHorizontal,
+  Trash2,
+  Upload,
+  Wand2,
+} from 'lucide-react';
+import {
+  ALL_STUDIO_EFFECTS,
+  EffectStudioCategory,
+  matchesStudioFilterCategory,
+  STUDIO_EFFECT_CATEGORIES,
+  STUDIO_FILTER_CATEGORIES,
+  StudioEffectPreset,
+  StudioFilterCategory,
+} from '../../data/effectsCatalog';
+import {
+  BUILTIN_LUTS,
+  DEFAULT_COLOR_GRADE,
+  DEFAULT_GLOW,
+  FILTER_PRESETS,
+} from '../../data/presets';
+import {
+  evaluateEffectIntensityAtTime,
+  findEffectPreset,
+  gpuEffectsEngine,
+} from '../../services/gpuEffects';
+import { uid } from '../../services/mediaProcessor';
+import { formatTimecode, getProjectDuration } from '../../services/renderEngine';
+import { getKV, SavedCustomFilter, saveCustomLutToDB, setKV } from '../../services/storage';
+import {
+  ColorGrade,
+  CustomLut,
+  Project,
+  StackedEffectItem,
+  TimelineClip,
+} from '../../types/editor';
+import { PreviewCanvas } from '../PreviewCanvas';
+
+type StudioBottomTab = 'effects' | 'filters' | 'adjust' | 'favorites';
+type ApplyTargetMode = 'clip' | 'layer' | 'stack';
+
+interface EffectsFiltersStudioProps {
+  initialTab: 'effects' | 'filters';
+  project: Project;
+  selectedClip: TimelineClip | null;
+  currentTime: number;
+  isPlaying: boolean;
+  beforeAfterSplit: number | null;
+  onBeforeAfterChange: (val: number | null) => void;
+  onTogglePlay: () => void;
+  onSeek: (time: number) => void;
+  onSelectClip: (clipId: string) => void;
+  onUpdateClip: (clipId: string, updater: (c: TimelineClip) => TimelineClip, commit?: boolean) => void;
+  onAddEffectLayerClip: (preset: StudioEffectPreset, intensity: number, duration: number) => string;
+  onAddFilterLayerClip?: (filterId: string, name: string, intensity: number, grade?: ColorGrade) => string;
+  onDuplicateClip: (clipId: string) => void;
+  onDeleteClip: (clipId: string) => void;
+  onAddCustomLut: (lut: CustomLut) => void;
+  onClose: () => void;
+}
+
+const EffectThumbImg: React.FC<{ preset: StudioEffectPreset }> = React.memo(({ preset }) => {
+  const src = useMemo(() => gpuEffectsEngine.generateLiveThumbnail(preset), [preset]);
+  return (
+    <img
+      src={src}
+      alt={preset.name}
+      loading="lazy"
+      className="w-full h-full object-cover"
+    />
+  );
+});
+
+const AdjustSlider: React.FC<{
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  unit?: string;
+  onChange: (val: number) => void;
+}> = ({ label, value, min, max, step = 1, unit = '', onChange }) => (
+  <div className="space-y-1.5">
+    <div className="flex items-center justify-between text-xs">
+      <span className="text-zinc-300 font-medium">{label}</span>
+      <span className="font-mono-tabular text-blue-300">
+        {Number.isInteger(step) ? Math.round(value) : value.toFixed(2)}
+        {unit}
+      </span>
+    </div>
+    <input
+      type="range"
+      min={min}
+      max={max}
+      step={step}
+      value={value}
+      onChange={(e) => onChange(Number(e.target.value))}
+      className="w-full studio-slider"
+    />
+  </div>
+);
+
+export const EffectsFiltersStudio: React.FC<EffectsFiltersStudioProps> = ({
+  initialTab,
+  project,
+  selectedClip,
+  currentTime,
+  isPlaying,
+  beforeAfterSplit,
+  onBeforeAfterChange,
+  onTogglePlay,
+  onSeek,
+  onSelectClip,
+  onUpdateClip,
+  onAddEffectLayerClip,
+  onAddFilterLayerClip,
+  onDuplicateClip,
+  onDeleteClip,
+  onAddCustomLut,
+  onClose,
+}) => {
+  const [bottomTab, setBottomTab] = useState<StudioBottomTab>(initialTab);
+  const [targetMode, setTargetMode] = useState<ApplyTargetMode>(
+    selectedClip?.type === 'effect' ? 'layer' : 'clip'
+  );
+  const [searchQuery, setSearchQuery] = useState('');
+  const [effectCategory, setEffectCategory] = useState<EffectStudioCategory>('All');
+  const [filterCategory, setFilterCategory] = useState<StudioFilterCategory>('All');
+
+  const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
+  const [recentIds, setRecentIds] = useState<string[]>([]);
+  const [downloadedIds, setDownloadedIds] = useState<string[]>([]);
+  const [downloadingMap, setDownloadingMap] = useState<Record<string, number>>({});
+  const [customFilters, setCustomFilters] = useState<SavedCustomFilter[]>([]);
+  const [savedLuts, setSavedLuts] = useState<CustomLut[]>([]);
+  const [customFilterName, setCustomFilterName] = useState('');
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  const [pendingDuration, setPendingDuration] = useState(3.5);
+  const lutFileRef = useRef<HTMLInputElement>(null);
+
+  const totalDuration = getProjectDuration(project);
+
+  // Sync bottomTab if user clicks Filters vs Effects from main toolbar
+  useEffect(() => {
+    setBottomTab(initialTab);
+  }, [initialTab]);
+
+  // Load persisted favorites, recent effects, offline-downloaded effects, custom filters & LUTs
+  useEffect(() => {
+    getKV<string[]>('fx_favorites', ['fx-neon-glow', 'fx-glitch', 'fx-cinematic']).then(setFavoriteIds);
+    getKV<string[]>('fx_recent', []).then(setRecentIds);
+    getKV<string[]>('fx_downloaded', ['fx-neon-glow', 'fx-rgb-split', 'fx-glitch', 'fx-vhs', 'fx-cinematic']).then(
+      setDownloadedIds
+    );
+    getKV<SavedCustomFilter[]>('custom_filters', []).then(setCustomFilters);
+    getKV<CustomLut[]>('custom_luts', []).then(setSavedLuts);
+  }, []);
+
+  const targetVisualClip = useMemo(
+    () =>
+      selectedClip && (selectedClip.type === 'video' || selectedClip.type === 'image')
+        ? selectedClip
+        : project.clips.find((c) => c.type === 'video' || c.type === 'image') ?? null,
+    [project.clips, selectedClip]
+  );
+
+  const activeEffectLayerClip = useMemo(
+    () =>
+      selectedClip?.type === 'effect'
+        ? selectedClip
+        : project.clips.find(
+            (c) => c.type === 'effect' && currentTime >= c.startTime && currentTime <= c.startTime + c.duration
+          ) ??
+          project.clips.find((c) => c.type === 'effect') ??
+          null,
+    [project.clips, selectedClip, currentTime]
+  );
+
+  const effectTargetClip =
+    targetMode === 'layer' && activeEffectLayerClip
+      ? activeEffectLayerClip
+      : targetVisualClip ?? activeEffectLayerClip;
+
+  const effectLayerClips = useMemo(
+    () => project.clips.filter((c) => c.type === 'effect').sort((a, b) => a.startTime - b.startTime),
+    [project.clips]
+  );
+
+  const activeClipPresetId =
+    effectTargetClip?.type === 'effect'
+      ? effectTargetClip.effectLayer?.presetId ?? effectTargetClip.effectId
+      : targetVisualClip?.effectId ?? 'none';
+
+  const activePreset = findEffectPreset(activeClipPresetId);
+
+  const currentIntensity =
+    effectTargetClip?.type === 'effect'
+      ? evaluateEffectIntensityAtTime(
+          effectTargetClip.effectLayer?.intensity ?? effectTargetClip.effectIntensity ?? 75,
+          effectTargetClip.effectLayer?.intensityKeyframes,
+          Math.max(0, currentTime - effectTargetClip.startTime)
+        )
+      : targetVisualClip
+      ? evaluateEffectIntensityAtTime(
+          targetVisualClip.effectIntensity ?? 65,
+          targetVisualClip.effectIntensityKeyframes,
+          Math.max(0, currentTime - targetVisualClip.startTime)
+        )
+      : 75;
+
+  const currentSpeed =
+    effectTargetClip?.type === 'effect'
+      ? effectTargetClip.effectLayer?.speed ?? 1
+      : targetVisualClip?.effectSpeed ?? 1;
+
+  const currentBlurRadius =
+    effectTargetClip?.type === 'effect'
+      ? effectTargetClip.effectLayer?.blurRadius ?? 0
+      : targetVisualClip?.effectBlurRadius ?? 0;
+
+  const currentGlowIntensity =
+    effectTargetClip?.type === 'effect'
+      ? effectTargetClip.effectLayer?.glowIntensity ?? 0
+      : targetVisualClip?.glow?.enabled
+      ? targetVisualClip.glow.intensity
+      : 0;
+
+  const currentDuration = effectTargetClip ? effectTargetClip.duration : pendingDuration;
+
+  const currentOpacity =
+    effectTargetClip?.type === 'effect'
+      ? effectTargetClip.effectLayer?.opacity ?? effectTargetClip.effectOpacity ?? 100
+      : targetVisualClip?.effectOpacity ?? 100;
+
+  const currentSize =
+    effectTargetClip?.type === 'effect'
+      ? effectTargetClip.effectLayer?.size ?? effectTargetClip.effectSize ?? 100
+      : targetVisualClip?.effectSize ?? 100;
+
+  const notify = (msg: string) => {
+    setStatusMsg(msg);
+    window.setTimeout(() => setStatusMsg((cur) => (cur === msg ? null : cur)), 2400);
+  };
+
+  const recordRecent = async (id: string) => {
+    const next = [id, ...recentIds.filter((x) => x !== id)].slice(0, 12);
+    setRecentIds(next);
+    await setKV('fx_recent', next).catch(() => {});
+  };
+
+  const toggleFavorite = async (id: string) => {
+    const next = favoriteIds.includes(id)
+      ? favoriteIds.filter((x) => x !== id)
+      : [id, ...favoriteIds];
+    setFavoriteIds(next);
+    await setKV('fx_favorites', next).catch(() => {});
+  };
+
+  const handleDownloadEffect = (preset: StudioEffectPreset) => {
+    if (downloadedIds.includes(preset.id) || downloadingMap[preset.id] !== undefined) return;
+    setDownloadingMap((m) => ({ ...m, [preset.id]: 15 }));
+    // Pre-warm live preview shader cache during offline caching step
+    gpuEffectsEngine.generateLiveThumbnail(preset);
+    let pct = 20;
+    const timer = window.setInterval(async () => {
+      pct += 25;
+      if (pct >= 100) {
+        window.clearInterval(timer);
+        setDownloadingMap((m) => {
+          const copy = { ...m };
+          delete copy[preset.id];
+          return copy;
+        });
+        const next = [...new Set([preset.id, ...downloadedIds])];
+        setDownloadedIds(next);
+        await setKV('fx_downloaded', next).catch(() => {});
+        notify(`${preset.name} saved offline`);
+      } else {
+        setDownloadingMap((m) => ({ ...m, [preset.id]: pct }));
+      }
+    }, 90);
+  };
+
+  const handleApplyEffect = (preset: StudioEffectPreset, modeOverride?: ApplyTargetMode) => {
+    const mode = modeOverride ?? targetMode;
+    recordRecent(preset.id);
+    if (!downloadedIds.includes(preset.id)) {
+      const next = [...new Set([preset.id, ...downloadedIds])];
+      setDownloadedIds(next);
+      setKV('fx_downloaded', next).catch(() => {});
+    }
+
+    if (mode === 'layer') {
+      const newId = onAddEffectLayerClip(preset, 80, Math.max(0.5, pendingDuration));
+      onSelectClip(newId);
+      notify(`Added "${preset.name}" to Effect Layer`);
+      return;
+    }
+
+    if (!targetVisualClip) {
+      const newId = onAddEffectLayerClip(preset, 80, Math.max(0.5, pendingDuration));
+      onSelectClip(newId);
+      notify(`Added "${preset.name}" as Effect Layer`);
+      return;
+    }
+
+    if (mode === 'stack') {
+      const item: StackedEffectItem = {
+        id: uid('sfx_item'),
+        presetId: preset.id,
+        intensity: 75,
+        speed: preset.speedDefault,
+        blurRadius: 0,
+        glowIntensity: preset.glowPreset ? 85 : 0,
+      };
+      onUpdateClip(
+        targetVisualClip.id,
+        (c) => ({
+          ...c,
+          stackedEffects: [...(c.stackedEffects ?? []), item],
+        }),
+        true
+      );
+      notify(`Stacked "${preset.name}" onto ${targetVisualClip.name}`);
+      return;
+    }
+
+    // Standard apply to clip
+    onUpdateClip(
+      targetVisualClip.id,
+      (c) => ({
+        ...c,
+        effectId: preset.id,
+        effectIntensity: c.effectIntensity || 75,
+        effectSpeed: preset.speedDefault,
+      }),
+      true
+    );
+    notify(`Applied "${preset.name}" to ${targetVisualClip.name}`);
+  };
+
+  const handleIntensityChange = (val: number, commit = false) => {
+    if (effectTargetClip?.type === 'effect') {
+      onUpdateClip(
+        effectTargetClip.id,
+        (c) => ({
+          ...c,
+          effectIntensity: val,
+          effectLayer: c.effectLayer
+            ? { ...c.effectLayer, intensity: val }
+            : { presetId: c.effectId, intensity: val, speed: 1, blurRadius: 0, glowIntensity: 0, intensityKeyframes: [] },
+        }),
+        commit
+      );
+    } else if (targetVisualClip) {
+      onUpdateClip(targetVisualClip.id, (c) => ({ ...c, effectIntensity: val }), commit);
+    }
+  };
+
+  const handleAddIntensityKeyframe = () => {
+    const target = effectTargetClip;
+    if (!target) {
+      notify('Select a clip or Effect Layer first');
+      return;
+    }
+    const localT = Number(Math.max(0, Math.min(target.duration, currentTime - target.startTime)).toFixed(2));
+    const val = Math.round(currentIntensity);
+
+    if (target.type === 'effect') {
+      onUpdateClip(
+        target.id,
+        (c) => {
+          const cfg = c.effectLayer ?? {
+            presetId: c.effectId,
+            intensity: val,
+            speed: 1,
+            blurRadius: 0,
+            glowIntensity: 0,
+            intensityKeyframes: [],
+          };
+          const existing = cfg.intensityKeyframes.find((k) => Math.abs(k.time - localT) < 0.08);
+          const nextKfs = existing
+            ? cfg.intensityKeyframes.map((k) => (k.id === existing.id ? { ...k, intensity: val } : k))
+            : [...cfg.intensityKeyframes, { id: uid('ekf'), time: localT, intensity: val }];
+          return { ...c, effectLayer: { ...cfg, intensityKeyframes: nextKfs } };
+        },
+        true
+      );
+    } else {
+      onUpdateClip(
+        target.id,
+        (c) => {
+          const cur = c.effectIntensityKeyframes ?? [];
+          const existing = cur.find((k) => Math.abs(k.time - localT) < 0.08);
+          const nextKfs = existing
+            ? cur.map((k) => (k.id === existing.id ? { ...k, intensity: val } : k))
+            : [...cur, { id: uid('ekf'), time: localT, intensity: val }];
+          return { ...c, effectIntensityKeyframes: nextKfs };
+        },
+        true
+      );
+    }
+    notify(`Keyframed ${val}% intensity at ${localT}s`);
+  };
+
+  const updateGrade = (field: keyof ColorGrade, value: number) => {
+    if (!targetVisualClip) return;
+    onUpdateClip(targetVisualClip.id, (c) => ({
+      ...c,
+      colorGrade: { ...c.colorGrade, [field]: value },
+    }));
+  };
+
+  const handleLutUpload = async (file: File) => {
+    const txt = await file.text();
+    const lines = txt.split(/\r?\n/);
+    let size = 33;
+    const table: number[] = [];
+    for (const raw of lines) {
+      const line = raw.trim();
+      if (!line || line.startsWith('#')) continue;
+      if (line.startsWith('LUT_3D_SIZE')) {
+        size = Math.max(2, parseInt(line.split(/\s+/)[1], 10) || 33);
+        continue;
+      }
+      const parts = line.split(/\s+/).map(Number);
+      if (parts.length === 3 && parts.every((n) => !Number.isNaN(n))) {
+        table.push(parts[0], parts[1], parts[2]);
+      }
+    }
+    if (table.length < 24) {
+      notify('Invalid .cube LUT file');
+      return;
+    }
+    const lut: CustomLut = {
+      id: uid('lut'),
+      name: file.name.replace(/\.cube$/i, ''),
+      size,
+      table,
+    };
+    await saveCustomLutToDB(lut);
+    setSavedLuts((s) => [lut, ...s]);
+    onAddCustomLut(lut);
+    if (targetVisualClip) {
+      onUpdateClip(targetVisualClip.id, (c) => ({ ...c, lutId: lut.id }), true);
+    }
+    notify(`Loaded 3D LUT "${lut.name}"`);
+  };
+
+  const handleSaveCustomFilter = async () => {
+    if (!targetVisualClip) return;
+    const name = customFilterName.trim() || `Custom Look ${customFilters.length + 1}`;
+    const entry: SavedCustomFilter = {
+      id: uid('cflt'),
+      name,
+      filterId: targetVisualClip.filterId,
+      filterIntensity: targetVisualClip.filterIntensity ?? 100,
+      hdrBoost: targetVisualClip.hdrBoost ?? 0,
+      colorGrade: { ...targetVisualClip.colorGrade },
+    };
+    const next = [entry, ...customFilters];
+    setCustomFilters(next);
+    setCustomFilterName('');
+    await setKV('custom_filters', next);
+    notify(`Saved "${name}"`);
+  };
+
+  // Filtered effects list
+  const visibleEffects = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return ALL_STUDIO_EFFECTS.filter((fx) => {
+      const catOk = effectCategory === 'All' || fx.category === effectCategory;
+      const searchOk =
+        !q ||
+        fx.name.toLowerCase().includes(q) ||
+        fx.description.toLowerCase().includes(q) ||
+        fx.category.toLowerCase().includes(q);
+      return catOk && searchOk;
+    });
+  }, [effectCategory, searchQuery]);
+
+  // Filtered filters list (all 123 presets mapped cleanly)
+  const visibleFilters = useMemo(() => {
+    if (filterCategory === 'All') return FILTER_PRESETS;
+    if (filterCategory === 'Color LUTs' || filterCategory === 'Custom') return [];
+    return FILTER_PRESETS.filter((f) => matchesStudioFilterCategory(f, filterCategory));
+  }, [filterCategory]);
+
+  const grade = targetVisualClip?.colorGrade ?? DEFAULT_COLOR_GRADE;
+
+  return (
+    <div className="fixed inset-0 z-40 bg-[#050507] text-zinc-100 flex flex-col overflow-hidden">
+      <input
+        ref={lutFileRef}
+        type="file"
+        accept=".cube,.txt"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) {
+            handleLutUpload(f);
+            e.target.value = '';
+          }
+        }}
+      />
+
+      {/* Top Studio Header */}
+      <header className="h-12 shrink-0 px-3 sm:px-5 bg-[#0E0F14] border-b border-zinc-800/80 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-[40px] px-2.5 rounded-xl hover:bg-zinc-800 text-zinc-200 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back</span>
+          </button>
+          <div className="min-w-0">
+            <div className="font-display font-bold text-xs sm:text-sm text-white truncate flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+              <span>Effects & Filters Studio</span>
+            </div>
+            <div className="text-[10px] text-zinc-400 truncate">
+              {targetMode === 'layer'
+                ? activeEffectLayerClip
+                  ? `Layer · ${activeEffectLayerClip.name}`
+                  : 'New Effect Layer'
+                : targetVisualClip
+                ? `Clip · ${targetVisualClip.name}`
+                : 'No clip selected'}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => onBeforeAfterChange(beforeAfterSplit === null ? 0.5 : null)}
+            className={`min-h-[36px] px-2.5 rounded-xl border text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+              beforeAfterSplit !== null
+                ? 'bg-gradient-to-r from-purple-600/30 to-blue-600/30 border-purple-500 text-white'
+                : 'bg-[#161822] border-zinc-800 text-zinc-300 hover:text-white'
+            }`}
+          >
+            <SplitSquareHorizontal className="w-3.5 h-3.5 text-blue-400" />
+            <span>Compare</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-[36px] px-3.5 rounded-xl bg-gradient-to-r from-purple-600 to-blue-600 hover:brightness-110 text-white text-xs font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 shadow-[0_0_16px_rgba(139,92,246,0.35)] cursor-pointer"
+          >
+            <Check className="w-3.5 h-3.5" />
+            <span>Done</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Main Split Workspace: Top Large Video Preview + Scrollable Studio Controls */}
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+        {/* Large Real-Time Video Preview Stage */}
+        <div className="h-[31vh] sm:h-[36vh] lg:h-[40vh] shrink-0 bg-[#050507] relative flex flex-col border-b border-zinc-800/80">
+          <div className="flex-1 min-h-0 relative">
+            <PreviewCanvas
+              project={project}
+              currentTime={currentTime}
+              isPlaying={isPlaying}
+              selectedClipId={selectedClip?.id ?? null}
+              beforeAfterSplit={beforeAfterSplit}
+              onBeforeAfterChange={onBeforeAfterChange}
+            />
+            {statusMsg && (
+              <div className="absolute top-3 left-1/2 -translate-x-1/2 px-3.5 py-1.5 rounded-xl bg-[#0E0F14]/95 border border-purple-500/60 text-xs font-medium text-purple-200 shadow-xl whitespace-nowrap">
+                {statusMsg}
+              </div>
+            )}
+          </div>
+
+          {/* Compact Scrub & Playhead Controls under Preview */}
+          <div className="h-10 shrink-0 px-3 sm:px-5 bg-[#0A0B10] border-t border-zinc-800/70 flex items-center gap-3">
+            <button
+              type="button"
+              onClick={onTogglePlay}
+              aria-label={isPlaying ? 'Pause' : 'Play'}
+              className="w-8 h-8 rounded-lg bg-gradient-to-r from-purple-600 to-blue-600 text-white flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              {isPlaying ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current ml-0.5" />}
+            </button>
+            <span className="font-mono-tabular text-[11px] text-zinc-300 shrink-0">
+              {formatTimecode(currentTime)}
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={Math.max(0.5, totalDuration)}
+              step={0.02}
+              value={Math.min(currentTime, totalDuration)}
+              onChange={(e) => onSeek(Number(e.target.value))}
+              className="flex-1 studio-slider"
+              aria-label="Preview Scrubber"
+            />
+            <span className="font-mono-tabular text-[11px] text-zinc-500 shrink-0">
+              {formatTimecode(totalDuration)}
+            </span>
+          </div>
+        </div>
+
+        {/* Target Switcher + Active Stacked / Layer Strip */}
+        <div className="shrink-0 bg-[#0B0C11] border-b border-zinc-800/80 px-3 sm:px-5 py-2 space-y-2">
+          <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+            <div className="flex items-center gap-1.5 shrink-0">
+              {(
+                [
+                  { id: 'clip', label: 'Apply to Clip' },
+                  { id: 'layer', label: '+ Effect Layer' },
+                  { id: 'stack', label: '+ Stack FX' },
+                ] as Array<{ id: ApplyTargetMode; label: string }>
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setTargetMode(m.id)}
+                  className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-all ${
+                    targetMode === m.id
+                      ? 'bg-gradient-to-r from-purple-600 to-blue-600 text-white shadow-[0_0_12px_rgba(139,92,246,0.35)]'
+                      : 'bg-[#161822] text-zinc-400 hover:text-white border border-zinc-800'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+
+            {effectTargetClip && (
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleAddIntensityKeyframe}
+                  title="Keyframe Effect Intensity at Playhead"
+                  className="min-h-[34px] px-2.5 rounded-lg bg-[#161822] border border-blue-500/40 text-blue-300 text-xs font-medium flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Diamond className="w-3 h-3" />
+                  <span>Keyframe ({Math.round(currentIntensity)}%)</span>
+                </button>
+                {targetVisualClip && targetVisualClip.effectId !== 'none' && targetMode === 'clip' && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateClip(
+                        targetVisualClip.id,
+                        (c) => ({ ...c, effectId: 'none', stackedEffects: [] }),
+                        true
+                      )
+                    }
+                    className="min-h-[34px] px-2.5 rounded-lg bg-[#161822] border border-zinc-800 text-rose-400 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    Clear Clip FX
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Timeline Effect Layers & Stacked FX Quick Manager */}
+          {(effectLayerClips.length > 0 || (targetVisualClip?.stackedEffects?.length ?? 0) > 0) && (
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              {effectLayerClips.map((fxClip) => {
+                const isSel = selectedClip?.id === fxClip.id;
+                return (
+                  <div
+                    key={fxClip.id}
+                    className={`flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-lg border text-[11px] shrink-0 ${
+                      isSel
+                        ? 'bg-purple-600/20 border-purple-500 text-white'
+                        : 'bg-[#141620] border-zinc-800 text-zinc-300'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelectClip(fxClip.id);
+                        setTargetMode('layer');
+                        onSeek(fxClip.startTime);
+                      }}
+                      className="flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                    >
+                      <Layers className="w-3 h-3 text-blue-400" />
+                      <span className="font-medium max-w-[110px] truncate">{fxClip.name}</span>
+                      <span className="font-mono-tabular text-zinc-400">{fxClip.duration.toFixed(1)}s</span>
+                    </button>
+                    <button
+                      type="button"
+                      title="Duplicate Effect Layer"
+                      onClick={() => onDuplicateClip(fxClip.id)}
+                      className="p-1 rounded hover:bg-zinc-700 text-zinc-400 hover:text-white cursor-pointer"
+                    >
+                      <Copy className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      title="Delete Effect Layer"
+                      onClick={() => onDeleteClip(fxClip.id)}
+                      className="p-1 rounded hover:bg-rose-500/25 text-zinc-400 hover:text-rose-400 cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                );
+              })}
+
+              {targetVisualClip?.stackedEffects?.map((st) => {
+                const p = findEffectPreset(st.presetId);
+                return (
+                  <div
+                    key={st.id}
+                    className="flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-lg bg-blue-600/15 border border-blue-500/40 text-[11px] text-blue-100 shrink-0"
+                  >
+                    <span className="font-medium whitespace-nowrap">
+                      Stack · {p?.name || st.presetId}
+                    </span>
+                    <button
+                      type="button"
+                      title="Remove Stacked Effect"
+                      onClick={() =>
+                        onUpdateClip(
+                          targetVisualClip.id,
+                          (c) => ({
+                            ...c,
+                            stackedEffects: (c.stackedEffects ?? []).filter((x) => x.id !== st.id),
+                          }),
+                          true
+                        )
+                      }
+                      className="p-1 rounded hover:bg-rose-500/25 text-blue-200 hover:text-rose-300 cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Scrollable Studio Tab Content */}
+        <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 py-3 space-y-4 bg-[#07080B]">
+          {/* EFFECTS TAB (108+ Real Presets) */}
+          {bottomTab === 'effects' && (
+            <>
+              {/* Search & Quick Intensity Bar */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="relative">
+                  <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search 100+ effects (Neon, Glitch, Blur, Fire, VHS...)"
+                    className="w-full h-10 pl-9 pr-3 rounded-xl bg-[#12131A] border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:border-purple-500 focus:outline-none"
+                  />
+                </div>
+
+                <div className="px-3 py-2 rounded-xl bg-[#12131A] border border-zinc-800 flex items-center gap-3">
+                  <span className="text-xs font-medium text-zinc-300 whitespace-nowrap shrink-0">
+                    Intensity
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={Math.round(currentIntensity)}
+                    onChange={(e) => handleIntensityChange(Number(e.target.value), false)}
+                    className="flex-1 studio-slider"
+                    aria-label="Effect Intensity"
+                  />
+                  <span className="font-mono-tabular text-xs text-purple-300 w-9 text-right shrink-0">
+                    {Math.round(currentIntensity)}%
+                  </span>
+                </div>
+              </div>
+
+              {/* Recently Used Horizontal Strip */}
+              {recentIds.length > 0 && !searchQuery && effectCategory === 'All' && (
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                    Recently Used
+                  </div>
+                  <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+                    {recentIds.map((rid) => {
+                      const fx = findEffectPreset(rid);
+                      if (!fx) return null;
+                      const isSel = activeClipPresetId === fx.id;
+                      return (
+                        <button
+                          key={fx.id}
+                          type="button"
+                          onClick={() => handleApplyEffect(fx)}
+                          className={`w-24 shrink-0 rounded-xl overflow-hidden border text-left transition-all cursor-pointer ${
+                            isSel
+                              ? 'border-purple-500 ring-2 ring-purple-500/40'
+                              : 'border-zinc-800 hover:border-zinc-600'
+                          } bg-[#12131A]`}
+                        >
+                          <div className="h-12 w-full overflow-hidden">
+                            <EffectThumbImg preset={fx} />
+                          </div>
+                          <div className="p-1.5 text-[10px] font-medium text-white truncate">
+                            {fx.name}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Horizontal Scrollable Categories */}
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+                {STUDIO_EFFECT_CATEGORIES.map((cat) => {
+                  const active = effectCategory === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setEffectCategory(cat)}
+                      className={`min-h-[36px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-all ${
+                        active
+                          ? 'bg-gradient-to-r from-purple-600 to-blue-600 text-white shadow-[0_0_12px_rgba(59,130,246,0.3)]'
+                          : 'bg-[#12131A] border border-zinc-800 text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Effect Thumbnail Cards Grid */}
+              <div className="flex items-center justify-between text-xs text-zinc-400">
+                <span>
+                  {visibleEffects.length} Effects · Real-Time GPU & Canvas Engine
+                </span>
+                {activePreset && (
+                  <span className="text-purple-300 font-medium truncate max-w-[180px]">
+                    Active · {activePreset.name}
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 pb-4">
+                {visibleEffects.map((fx) => {
+                  const isActive = activeClipPresetId === fx.id;
+                  const isFav = favoriteIds.includes(fx.id);
+                  const isDl = downloadedIds.includes(fx.id);
+                  const dlPct = downloadingMap[fx.id];
+
+                  return (
+                    <div
+                      key={fx.id}
+                      className={`rounded-2xl overflow-hidden border transition-all flex flex-col bg-[#111219] ${
+                        isActive
+                          ? 'border-purple-500 ring-2 ring-purple-500/40 shadow-[0_0_18px_rgba(139,92,246,0.28)]'
+                          : 'border-zinc-800/90 hover:border-zinc-700'
+                      }`}
+                    >
+                      <div className="relative h-24 w-full overflow-hidden group">
+                        <button
+                          type="button"
+                          onClick={() => handleApplyEffect(fx)}
+                          className="block w-full h-full cursor-pointer"
+                        >
+                          <EffectThumbImg preset={fx} />
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleFavorite(fx.id)}
+                          aria-label="Favorite Effect"
+                          className="absolute top-1.5 right-1.5 w-7 h-7 rounded-lg bg-black/55 backdrop-blur-sm flex items-center justify-center cursor-pointer z-10"
+                        >
+                          <Heart
+                            className={`w-3.5 h-3.5 ${
+                              isFav ? 'text-rose-500 fill-rose-500' : 'text-zinc-300'
+                            }`}
+                          />
+                        </button>
+                        {isActive && (
+                          <div className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-purple-600/90 text-[9px] font-bold text-white uppercase pointer-events-none">
+                            Active
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="p-2.5 flex-1 flex flex-col justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-semibold text-white truncate">{fx.name}</div>
+                          <div className="text-[10px] text-zinc-400 truncate">
+                            {fx.category} · {fx.description}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadEffect(fx)}
+                            title={isDl ? 'Saved Offline' : 'Download for Offline Use'}
+                            className={`min-h-[34px] px-2 rounded-lg border text-[11px] font-medium flex items-center justify-center shrink-0 cursor-pointer ${
+                              isDl
+                                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                                : 'bg-[#181A24] border-zinc-800 text-zinc-300 hover:border-blue-500/50'
+                            }`}
+                          >
+                            {dlPct !== undefined ? (
+                              <span className="font-mono-tabular text-[10px]">{dlPct}%</span>
+                            ) : isDl ? (
+                              <Check className="w-3.5 h-3.5" />
+                            ) : (
+                              <Download className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleApplyEffect(fx)}
+                            className="min-h-[34px] flex-1 px-2.5 rounded-lg bg-gradient-to-r from-purple-600 to-blue-600 hover:brightness-110 text-white text-[11px] font-semibold whitespace-nowrap cursor-pointer"
+                          >
+                            {targetMode === 'layer'
+                              ? '+ Layer'
+                              : targetMode === 'stack'
+                              ? '+ Stack'
+                              : 'Apply'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
+
+          {/* FILTER STUDIO TAB */}
+          {bottomTab === 'filters' && (
+            <div className="space-y-4 pb-6">
+              {/* Filter Categories Horizontal Scroller */}
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+                {STUDIO_FILTER_CATEGORIES.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setFilterCategory(cat)}
+                    className={`min-h-[36px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-all ${
+                      filterCategory === cat
+                        ? 'bg-gradient-to-r from-purple-600 to-blue-600 text-white'
+                        : 'bg-[#12131A] border border-zinc-800 text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+
+              {(targetVisualClip || activeEffectLayerClip) && (
+                <div className="p-3 rounded-xl bg-[#12131A] border border-zinc-800 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-zinc-400 font-medium">
+                      {targetMode === 'layer' && activeEffectLayerClip
+                        ? `Layer Filter: ${activeEffectLayerClip.name}`
+                        : `Clip Filter: ${targetVisualClip?.name ?? 'Active'}`}
+                    </span>
+                    {onAddFilterLayerClip && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const fId =
+                            (targetMode === 'layer' && activeEffectLayerClip?.effectLayer?.filterId) ||
+                            targetVisualClip?.filterId ||
+                            'teal-orange';
+                          const fDef = FILTER_PRESETS.find((x) => x.id === fId) ?? FILTER_PRESETS[1];
+                          const newId = onAddFilterLayerClip(
+                            fDef.id,
+                            fDef.name,
+                            targetVisualClip?.filterIntensity ?? 100
+                          );
+                          onSelectClip(newId);
+                          setTargetMode('layer');
+                          notify(`Added "${fDef.name}" Filter Layer to Timeline`);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-purple-600/25 hover:bg-purple-600/40 border border-purple-500/40 text-purple-200 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                      >
+                        <Layers className="w-3 h-3" />
+                        <span>+ Timeline Filter Layer</span>
+                      </button>
+                    )}
+                  </div>
+                  <AdjustSlider
+                    label="Filter Intensity"
+                    value={
+                      targetMode === 'layer' && activeEffectLayerClip
+                        ? activeEffectLayerClip.effectLayer?.filterIntensity ?? 100
+                        : targetVisualClip?.filterIntensity ?? 100
+                    }
+                    min={0}
+                    max={100}
+                    unit="%"
+                    onChange={(v) => {
+                      if (targetMode === 'layer' && activeEffectLayerClip) {
+                        onUpdateClip(activeEffectLayerClip.id, (c) => ({
+                          ...c,
+                          filterIntensity: v,
+                          effectLayer: {
+                            ...(c.effectLayer ?? {
+                              presetId: c.effectId || 'none',
+                              intensity: 80,
+                              speed: 1,
+                              blurRadius: 0,
+                              glowIntensity: 0,
+                              intensityKeyframes: [],
+                            }),
+                            filterIntensity: v,
+                          },
+                        }));
+                      } else if (targetVisualClip) {
+                        onUpdateClip(targetVisualClip.id, (c) => ({ ...c, filterIntensity: v }));
+                      }
+                    }}
+                  />
+                </div>
+              )}
+
+              {filterCategory === 'Color LUTs' ? (
+                <div className="space-y-3">
+                  <button
+                    type="button"
+                    onClick={() => lutFileRef.current?.click()}
+                    className="min-h-[44px] w-full rounded-xl border border-dashed border-purple-500/60 bg-purple-500/10 text-xs font-semibold text-purple-200 flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Upload className="w-4 h-4" />
+                    <span>Import 3D Color LUT (.cube)</span>
+                  </button>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {BUILTIN_LUTS.map((l) => (
+                      <button
+                        key={l.id}
+                        type="button"
+                        onClick={() =>
+                          targetVisualClip &&
+                          onUpdateClip(targetVisualClip.id, (c) => ({ ...c, lutId: l.id }), true)
+                        }
+                        className={`min-h-[44px] px-3 rounded-xl border text-xs font-semibold text-left cursor-pointer ${
+                          (targetVisualClip?.lutId || 'none') === l.id
+                            ? 'bg-gradient-to-r from-purple-600/25 to-blue-600/25 border-purple-500 text-white'
+                            : 'bg-[#12131A] border-zinc-800 text-zinc-300'
+                        }`}
+                      >
+                        {l.name}
+                      </button>
+                    ))}
+                    {savedLuts.map((l) => (
+                      <button
+                        key={l.id}
+                        type="button"
+                        onClick={() => {
+                          onAddCustomLut(l);
+                          if (targetVisualClip) {
+                            onUpdateClip(targetVisualClip.id, (c) => ({ ...c, lutId: l.id }), true);
+                          }
+                        }}
+                        className={`min-h-[44px] px-3 rounded-xl border text-xs font-semibold text-left cursor-pointer ${
+                          targetVisualClip?.lutId === l.id
+                            ? 'bg-purple-600/25 border-purple-500 text-white'
+                            : 'bg-[#12131A] border-zinc-800 text-blue-300'
+                        }`}
+                      >
+                        {l.name} (.cube)
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : filterCategory === 'Custom' ? (
+                <div className="space-y-3">
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={customFilterName}
+                      onChange={(e) => setCustomFilterName(e.target.value)}
+                      placeholder="Custom preset name..."
+                      className="flex-1 h-10 rounded-xl bg-[#12131A] border border-zinc-800 px-3 text-xs text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSaveCustomFilter}
+                      className="min-h-[40px] px-4 rounded-xl bg-gradient-to-r from-purple-600 to-blue-600 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Save Grade
+                    </button>
+                  </div>
+                  {customFilters.length === 0 ? (
+                    <div className="p-6 rounded-2xl bg-[#12131A] border border-zinc-800 text-center text-xs text-zinc-400">
+                      Adjust color sliders and save custom reusable filters here.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {customFilters.map((cf) => (
+                        <button
+                          key={cf.id}
+                          type="button"
+                          onClick={() =>
+                            targetVisualClip &&
+                            onUpdateClip(
+                              targetVisualClip.id,
+                              (c) => ({
+                                ...c,
+                                filterId: cf.filterId,
+                                filterIntensity: cf.filterIntensity,
+                                hdrBoost: cf.hdrBoost,
+                                colorGrade: { ...DEFAULT_COLOR_GRADE, ...cf.colorGrade },
+                              }),
+                              true
+                            )
+                          }
+                          className="min-h-[44px] px-3 rounded-xl bg-[#12131A] border border-zinc-800 hover:border-purple-500 text-xs font-semibold text-white text-left cursor-pointer"
+                        >
+                          {cf.name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5">
+                  {visibleFilters.map((f) => {
+                    const active =
+                      targetMode === 'layer' && activeEffectLayerClip
+                        ? activeEffectLayerClip.effectLayer?.filterId === f.id
+                        : targetVisualClip?.filterId === f.id;
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => {
+                          if (targetMode === 'layer' && activeEffectLayerClip) {
+                            onUpdateClip(
+                              activeEffectLayerClip.id,
+                              (c) => ({
+                                ...c,
+                                name: `Filter · ${f.name}`,
+                                filterId: f.id,
+                                effectLayer: {
+                                  ...(c.effectLayer ?? {
+                                    presetId: 'none',
+                                    intensity: 80,
+                                    speed: 1,
+                                    blurRadius: 0,
+                                    glowIntensity: 0,
+                                    intensityKeyframes: [],
+                                  }),
+                                  filterId: f.id,
+                                  filterIntensity: c.effectLayer?.filterIntensity ?? 100,
+                                },
+                              }),
+                              true
+                            );
+                            notify(`Updated layer filter to ${f.name}`);
+                          } else if (targetMode === 'layer' && onAddFilterLayerClip) {
+                            const newId = onAddFilterLayerClip(f.id, f.name, 100);
+                            onSelectClip(newId);
+                            notify(`Added "${f.name}" Filter Layer`);
+                          } else if (targetVisualClip) {
+                            onUpdateClip(targetVisualClip.id, (c) => ({ ...c, filterId: f.id }), true);
+                          }
+                        }}
+                        className={`rounded-2xl overflow-hidden border text-left transition-all cursor-pointer ${
+                          active
+                            ? 'border-purple-500 ring-2 ring-purple-500/40'
+                            : 'border-zinc-800 hover:border-zinc-600'
+                        } bg-[#111219]`}
+                      >
+                        <div className="h-16 w-full" style={{ background: f.previewGradient }} />
+                        <div className="p-2.5">
+                          <div className="text-xs font-semibold text-white truncate">{f.name}</div>
+                          <div className="text-[10px] text-zinc-400">{f.category}</div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ADJUST TAB (ALL 17 REAL-TIME EFFECT & COLOR CONTROLS) */}
+          {bottomTab === 'adjust' && (
+            <div className="space-y-4 pb-6">
+              <div className="flex items-center justify-between">
+                <div className="text-xs font-semibold text-white">
+                  Pro Effect & Color Grade Controls (17 Parameters)
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (effectTargetClip?.type === 'effect') {
+                      onUpdateClip(
+                        effectTargetClip.id,
+                        (c) => ({
+                          ...c,
+                          effectIntensity: 75,
+                          effectSpeed: 1,
+                          effectBlurRadius: 0,
+                          effectOpacity: 100,
+                          effectSize: 100,
+                          effectLayer: c.effectLayer
+                            ? {
+                                ...c.effectLayer,
+                                intensity: 75,
+                                speed: 1,
+                                blurRadius: 0,
+                                glowIntensity: 0,
+                                opacity: 100,
+                                size: 100,
+                                colorGrade: { ...DEFAULT_COLOR_GRADE },
+                              }
+                            : undefined,
+                        }),
+                        true
+                      );
+                    }
+                    if (targetVisualClip) {
+                      onUpdateClip(
+                        targetVisualClip.id,
+                        (c) => ({
+                          ...c,
+                          effectIntensity: 65,
+                          effectSpeed: 1,
+                          effectBlurRadius: 0,
+                          effectOpacity: 100,
+                          effectSize: 100,
+                          colorGrade: { ...DEFAULT_COLOR_GRADE },
+                          glow: { ...(c.glow ?? DEFAULT_GLOW), enabled: false, intensity: 85 },
+                        }),
+                        true
+                      );
+                    }
+                    notify('Reset adjustments to default');
+                  }}
+                  className="min-h-[34px] px-3 rounded-lg bg-[#161822] border border-zinc-800 text-xs text-zinc-300 hover:text-white flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Reset</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {/* Effect Parameters */}
+                <div className="p-3.5 rounded-2xl bg-[#111219] border border-zinc-800 space-y-3">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-purple-300">
+                    Effect Timing & Optics
+                  </div>
+                  <AdjustSlider
+                    label="Effect Intensity"
+                    value={currentIntensity}
+                    min={0}
+                    max={100}
+                    unit="%"
+                    onChange={(v) => handleIntensityChange(v, false)}
+                  />
+                  <AdjustSlider
+                    label="Glow Intensity"
+                    value={currentGlowIntensity}
+                    min={0}
+                    max={150}
+                    unit="%"
+                    onChange={(v) => {
+                      if (effectTargetClip?.type === 'effect') {
+                        onUpdateClip(effectTargetClip.id, (c) => ({
+                          ...c,
+                          effectLayer: {
+                            ...(c.effectLayer ?? {
+                              presetId: c.effectId,
+                              intensity: 75,
+                              speed: 1,
+                              blurRadius: 0,
+                              glowIntensity: v,
+                              intensityKeyframes: [],
+                            }),
+                            glowIntensity: v,
+                          },
+                        }));
+                      } else if (targetVisualClip) {
+                        onUpdateClip(targetVisualClip.id, (c) => ({
+                          ...c,
+                          glow: {
+                            ...(c.glow ?? DEFAULT_GLOW),
+                            enabled: v > 2,
+                            intensity: v,
+                          },
+                        }));
+                      }
+                    }}
+                  />
+                  <AdjustSlider
+                    label="Blur Radius"
+                    value={currentBlurRadius}
+                    min={0}
+                    max={40}
+                    step={0.5}
+                    unit="px"
+                    onChange={(v) => {
+                      if (effectTargetClip?.type === 'effect') {
+                        onUpdateClip(effectTargetClip.id, (c) => ({
+                          ...c,
+                          effectBlurRadius: v,
+                          effectLayer: c.effectLayer ? { ...c.effectLayer, blurRadius: v } : undefined,
+                        }));
+                      } else if (targetVisualClip) {
+                        onUpdateClip(targetVisualClip.id, (c) => ({ ...c, effectBlurRadius: v }));
+                      }
+                    }}
+                  />
+                  <AdjustSlider
+                    label="Effect Duration"
+                    value={currentDuration}
+                    min={0.4}
+                    max={25}
+                    step={0.1}
+                    unit="s"
+                    onChange={(v) => {
+                      setPendingDuration(v);
+                      if (effectTargetClip?.type === 'effect') {
+                        onUpdateClip(effectTargetClip.id, (c) => ({
+                          ...c,
+                          duration: v,
+                          outPoint: v,
+                        }));
+                      } else if (targetVisualClip && targetVisualClip.type === 'image') {
+                        onUpdateClip(targetVisualClip.id, (c) => ({ ...c, duration: v }));
+                      }
+                    }}
+                  />
+                  <AdjustSlider
+                    label="Animation Speed"
+                    value={currentSpeed}
+                    min={0.2}
+                    max={3.0}
+                    step={0.1}
+                    unit="x"
+                    onChange={(v) => {
+                      if (effectTargetClip?.type === 'effect') {
+                        onUpdateClip(effectTargetClip.id, (c) => ({
+                          ...c,
+                          effectSpeed: v,
+                          effectLayer: c.effectLayer ? { ...c.effectLayer, speed: v } : undefined,
+                        }));
+                      } else if (targetVisualClip) {
+                        onUpdateClip(targetVisualClip.id, (c) => ({ ...c, effectSpeed: v }));
+                      }
+                    }}
+                  />
+                  <AdjustSlider
+                    label="Effect Opacity"
+                    value={currentOpacity}
+                    min={0}
+                    max={100}
+                    unit="%"
+                    onChange={(v) => {
+                      if (effectTargetClip?.type === 'effect') {
+                        onUpdateClip(effectTargetClip.id, (c) => ({
+                          ...c,
+                          effectOpacity: v,
+                          effectLayer: c.effectLayer
+                            ? { ...c.effectLayer, opacity: v }
+                            : {
+                                presetId: c.effectId || 'none',
+                                intensity: 75,
+                                speed: 1,
+                                blurRadius: 0,
+                                glowIntensity: 0,
+                                opacity: v,
+                                intensityKeyframes: [],
+                              },
+                        }));
+                      } else if (targetVisualClip) {
+                        onUpdateClip(targetVisualClip.id, (c) => ({ ...c, effectOpacity: v }));
+                      }
+                    }}
+                  />
+                  <AdjustSlider
+                    label="Effect Size"
+                    value={currentSize}
+                    min={20}
+                    max={200}
+                    unit="%"
+                    onChange={(v) => {
+                      if (effectTargetClip?.type === 'effect') {
+                        onUpdateClip(effectTargetClip.id, (c) => ({
+                          ...c,
+                          effectSize: v,
+                          effectLayer: c.effectLayer
+                            ? { ...c.effectLayer, size: v }
+                            : {
+                                presetId: c.effectId || 'none',
+                                intensity: 75,
+                                speed: 1,
+                                blurRadius: 0,
+                                glowIntensity: 0,
+                                size: v,
+                                intensityKeyframes: [],
+                              },
+                        }));
+                      } else if (targetVisualClip) {
+                        onUpdateClip(targetVisualClip.id, (c) => ({ ...c, effectSize: v }));
+                      }
+                    }}
+                  />
+                </div>
+
+                {/* Light & Exposure */}
+                <div className="p-3.5 rounded-2xl bg-[#111219] border border-zinc-800 space-y-3">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-blue-300">
+                    Exposure & Tone
+                  </div>
+                  <AdjustSlider
+                    label="Brightness"
+                    value={grade.brightness}
+                    min={-100}
+                    max={100}
+                    onChange={(v) => updateGrade('brightness', v)}
+                  />
+                  <AdjustSlider
+                    label="Contrast"
+                    value={grade.contrast}
+                    min={-100}
+                    max={100}
+                    onChange={(v) => updateGrade('contrast', v)}
+                  />
+                  <AdjustSlider
+                    label="Exposure"
+                    value={grade.exposure}
+                    min={-100}
+                    max={100}
+                    onChange={(v) => updateGrade('exposure', v)}
+                  />
+                  <AdjustSlider
+                    label="Highlights"
+                    value={grade.highlights ?? 0}
+                    min={-100}
+                    max={100}
+                    onChange={(v) => updateGrade('highlights', v)}
+                  />
+                  <AdjustSlider
+                    label="Shadows"
+                    value={grade.shadows ?? 0}
+                    min={-100}
+                    max={100}
+                    onChange={(v) => updateGrade('shadows', v)}
+                  />
+                  <AdjustSlider
+                    label="Fade"
+                    value={grade.fade ?? 0}
+                    min={0}
+                    max={100}
+                    onChange={(v) => updateGrade('fade', v)}
+                  />
+                </div>
+
+                {/* Color & Clarity */}
+                <div className="p-3.5 rounded-2xl bg-[#111219] border border-zinc-800 space-y-3">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-purple-300">
+                    Color & Clarity
+                  </div>
+                  <AdjustSlider
+                    label="Saturation"
+                    value={grade.saturation}
+                    min={-100}
+                    max={100}
+                    onChange={(v) => updateGrade('saturation', v)}
+                  />
+                  <AdjustSlider
+                    label="Vibrance"
+                    value={grade.vibrance ?? 0}
+                    min={-100}
+                    max={100}
+                    onChange={(v) => updateGrade('vibrance', v)}
+                  />
+                  <AdjustSlider
+                    label="Temperature"
+                    value={grade.temperature}
+                    min={-100}
+                    max={100}
+                    onChange={(v) => updateGrade('temperature', v)}
+                  />
+                  <AdjustSlider
+                    label="Tint"
+                    value={grade.tint}
+                    min={-100}
+                    max={100}
+                    onChange={(v) => updateGrade('tint', v)}
+                  />
+                  <AdjustSlider
+                    label="Clarity"
+                    value={grade.clarity ?? 0}
+                    min={-100}
+                    max={100}
+                    onChange={(v) => updateGrade('clarity', v)}
+                  />
+                  <AdjustSlider
+                    label="Sharpness"
+                    value={grade.sharpen}
+                    min={0}
+                    max={100}
+                    onChange={(v) => updateGrade('sharpen', v)}
+                  />
+                  <AdjustSlider
+                    label="Vignette"
+                    value={grade.vignette}
+                    min={0}
+                    max={100}
+                    onChange={(v) => updateGrade('vignette', v)}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* FAVORITES & OFFLINE LIBRARY TAB */}
+          {bottomTab === 'favorites' && (
+            <div className="space-y-4 pb-6">
+              <div className="space-y-2">
+                <div className="text-xs font-semibold text-white">
+                  Favorited Effects ({favoriteIds.length})
+                </div>
+                {favoriteIds.length === 0 ? (
+                  <div className="p-4 rounded-xl bg-[#12131A] border border-zinc-800 text-xs text-zinc-400">
+                    Tap the heart icon on any effect card to bookmark it here.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    {favoriteIds.map((fid) => {
+                      const fx = findEffectPreset(fid);
+                      if (!fx) return null;
+                      return (
+                        <div
+                          key={fx.id}
+                          className="rounded-xl overflow-hidden bg-[#111219] border border-zinc-800 flex flex-col"
+                        >
+                          <div className="h-20 w-full relative">
+                            <EffectThumbImg preset={fx} />
+                            <button
+                              type="button"
+                              onClick={() => toggleFavorite(fx.id)}
+                              className="absolute top-1.5 right-1.5 w-7 h-7 rounded-lg bg-black/60 flex items-center justify-center cursor-pointer"
+                            >
+                              <Heart className="w-3.5 h-3.5 text-rose-500 fill-rose-500" />
+                            </button>
+                          </div>
+                          <div className="p-2 flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-white truncate">{fx.name}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleApplyEffect(fx)}
+                              className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-purple-600 to-blue-600 text-[11px] font-semibold text-white shrink-0 cursor-pointer"
+                            >
+                              Apply
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <div className="text-xs font-semibold text-white">
+                  Downloaded Offline Effects ({downloadedIds.length})
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {downloadedIds.slice(0, 16).map((did) => {
+                    const fx = findEffectPreset(did);
+                    if (!fx) return null;
+                    return (
+                      <button
+                        key={fx.id}
+                        type="button"
+                        onClick={() => handleApplyEffect(fx)}
+                        className="p-2.5 rounded-xl bg-[#12131A] border border-zinc-800 hover:border-purple-500 text-left flex items-center justify-between gap-2 cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-white truncate">{fx.name}</div>
+                          <div className="text-[10px] text-emerald-400">Offline Ready</div>
+                        </div>
+                        <Plus className="w-3.5 h-3.5 text-purple-300 shrink-0" />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Studio Bottom Navigation: Effects, Filters, Adjust, Favorites */}
+      <nav className="h-15 pb-safe shrink-0 bg-[#0E0F14] border-t border-zinc-800/90 px-2 flex items-center justify-around">
+        {(
+          [
+            { id: 'effects', label: 'Effects', icon: Wand2 },
+            { id: 'filters', label: 'Filters', icon: Palette },
+            { id: 'adjust', label: 'Adjust', icon: Sliders },
+            { id: 'favorites', label: 'Favorites', icon: Heart },
+          ] as Array<{
+            id: StudioBottomTab;
+            label: string;
+            icon: React.ComponentType<{ className?: string }>;
+          }>
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const active = bottomTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setBottomTab(tab.id)}
+              className={`min-h-[48px] flex-1 max-w-[140px] rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer ${
+                active
+                  ? 'text-white bg-gradient-to-br from-purple-600/25 to-blue-600/25 border border-purple-500/40'
+                  : 'text-zinc-400 hover:text-white'
+              }`}
+            >
+              <Icon className={`w-4 h-4 ${active ? 'text-purple-400' : ''}`} />
+              <span className="text-[11px] font-semibold">{tab.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+    </div>
+  );
+};

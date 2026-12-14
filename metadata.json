@@ -1,0 +1,6 @@
+{
+  "name": "ALFA EDITOR PRO",
+  "description": "Professional mobile-first multi-track video editor with timeline editing, visual effects, color grading, auto captions, and 4K MP4 export.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

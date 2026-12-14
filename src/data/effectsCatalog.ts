@@ -1,0 +1,360 @@
+import { GlowPresetId } from '../types/editor';
+import type { FilterPreset } from './presets';
+
+export type EffectStudioCategory =
+  | 'All'
+  | 'Trending'
+  | 'Pro'
+  | 'Glow & Neon'
+  | 'Glitch & RGB'
+  | 'Blur & Lens'
+  | 'Motion & 3D'
+  | '3D Effects'
+  | 'Retro & Film'
+  | 'Cinematic'
+  | 'Fire & FX'
+  | 'Artistic'
+  | 'AI Background';
+
+export type RenderEngineMode =
+  | 'neonGlow'
+  | 'rgbSplit'
+  | 'glitch'
+  | 'shake'
+  | 'flash'
+  | 'motionBlur'
+  | 'zoomBlur'
+  | 'radialBlur'
+  | 'gaussianBlur'
+  | 'lensBlur'
+  | 'vhs'
+  | 'retroFilm'
+  | 'vintage'
+  | 'cinematic'
+  | 'hdr'
+  | 'bloom'
+  | 'lensFlare'
+  | 'lightLeak'
+  | 'laser'
+  | 'fire'
+  | 'smoke'
+  | 'lightning'
+  | 'sparkle'
+  | 'particles'
+  | 'hologram'
+  | 'zoom3d'
+  | 'chromatic'
+  | 'pixelate'
+  | 'cartoon'
+  | 'sketch'
+  | 'negative'
+  | 'mirror'
+  | 'ripple'
+  | 'wave'
+  | 'distortion'
+  | 'filmGrain'
+  | 'rgbNeon'
+  | 'strobe'
+  | 'colorFlash'
+  | 'speedLines'
+  | 'aiBackground'
+  | 'rotate3d'
+  | 'flip3d'
+  | 'cameraMove3d'
+  | 'depth3d'
+  | 'perspective3d'
+  | 'object3d'
+  | 'shake3d'
+  | 'parallax3d'
+  | 'freezeHold';
+
+export interface StudioEffectPreset {
+  id: string;
+  name: string;
+  category: Exclude<EffectStudioCategory, 'All'>;
+  description: string;
+  engineMode: RenderEngineMode;
+  tintHex: string;
+  secondaryHex: string;
+  speedDefault: number;
+  strengthMult: number;
+  variant: number;
+  glowPreset?: GlowPresetId;
+}
+
+export const STUDIO_EFFECT_CATEGORIES: EffectStudioCategory[] = [
+  'All',
+  'Trending',
+  'Pro',
+  'Glow & Neon',
+  'Glitch & RGB',
+  'Blur & Lens',
+  'Motion & 3D',
+  '3D Effects',
+  'Retro & Film',
+  'Cinematic',
+  'Fire & FX',
+  'Artistic',
+  'AI Background',
+];
+
+const CORE_EFFECTS: StudioEffectPreset[] = [
+  // Core 41 explicit prompt effects + curated variants -> expanded cleanly to 108+ real presets
+  { id: 'fx-neon-glow', name: 'Neon Glow', category: 'Glow & Neon', description: 'GPU bloom halo around bright edges', engineMode: 'neonGlow', tintHex: '#8B5CF6', secondaryHex: '#3B82F6', speedDefault: 1.0, strengthMult: 1.0, variant: 0, glowPreset: 'neon-glow' },
+  { id: 'fx-rgb-split', name: 'RGB Split', category: 'Glitch & RGB', description: 'Directional red & blue channel tear', engineMode: 'rgbSplit', tintHex: '#3B82F6', secondaryHex: '#EF4444', speedDefault: 1.0, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-glitch', name: 'Glitch', category: 'Glitch & RGB', description: 'Cyber scan-slice & digital sync tear', engineMode: 'glitch', tintHex: '#A855F7', secondaryHex: '#06B6D4', speedDefault: 1.3, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-shake', name: 'Shake', category: 'Motion & 3D', description: 'Handheld kinetic impact camera shake', engineMode: 'shake', tintHex: '#F97316', secondaryHex: '#EF4444', speedDefault: 1.2, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-flash', name: 'Flash', category: 'Trending', description: 'Rhythmic white exposure beat flash', engineMode: 'flash', tintHex: '#FFFFFF', secondaryHex: '#E0F2FE', speedDefault: 1.4, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-motion-blur', name: 'Motion Blur', category: 'Blur & Lens', description: 'Directional multi-tap speed trail', engineMode: 'motionBlur', tintHex: '#60A5FA', secondaryHex: '#1E293B', speedDefault: 1.0, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-zoom-blur', name: 'Zoom Blur', category: 'Blur & Lens', description: 'Radial center-zoom velocity streak', engineMode: 'zoomBlur', tintHex: '#8B5CF6', secondaryHex: '#1E1B4B', speedDefault: 1.0, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-radial-blur', name: 'Radial Blur', category: 'Blur & Lens', description: 'Spinning rotary radial lens blur', engineMode: 'radialBlur', tintHex: '#38BDF8', secondaryHex: '#0F172A', speedDefault: 1.0, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-gaussian-blur', name: 'Gaussian Blur', category: 'Blur & Lens', description: 'Smooth uniform optical soft focus', engineMode: 'gaussianBlur', tintHex: '#94A3B8', secondaryHex: '#1E293B', speedDefault: 1.0, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-lens-blur', name: 'Lens Blur', category: 'Blur & Lens', description: 'Creamy bokeh aperture blur', engineMode: 'lensBlur', tintHex: '#818CF8', secondaryHex: '#312E81', speedDefault: 1.0, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-vhs', name: 'VHS', category: 'Retro & Film', description: '1990s tracking bar & chroma bleed', engineMode: 'vhs', tintHex: '#F59E0B', secondaryHex: '#7C2D12', speedDefault: 1.0, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-retro-film', name: 'Retro Film', category: 'Retro & Film', description: 'Warm 16mm gate vignette & grain', engineMode: 'retroFilm', tintHex: '#D97706', secondaryHex: '#451A03', speedDefault: 1.0, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-vintage', name: 'Vintage', category: 'Retro & Film', description: 'Faded sepia highlights & film dust', engineMode: 'vintage', tintHex: '#B45309', secondaryHex: '#27272A', speedDefault: 1.0, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-cinematic', name: 'Cinematic', category: 'Cinematic', description: 'Anamorphic matte + theatrical contrast', engineMode: 'cinematic', tintHex: '#0F172A', secondaryHex: '#F97316', speedDefault: 1.0, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-hdr', name: 'HDR', category: 'Pro', description: 'Dynamic range punch & micro-clarity', engineMode: 'hdr', tintHex: '#3B82F6', secondaryHex: '#8B5CF6', speedDefault: 1.0, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-bloom', name: 'Bloom', category: 'Glow & Neon', description: 'Dreamy highlight halation bloom', engineMode: 'bloom', tintHex: '#FDE68A', secondaryHex: '#A855F7', speedDefault: 1.0, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-lens-flare', name: 'Lens Flare', category: 'Cinematic', description: 'Anamorphic horizontal optical flare', engineMode: 'lensFlare', tintHex: '#38BDF8', secondaryHex: '#A855F7', speedDefault: 0.9, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-light-leak', name: 'Light Leak', category: 'Cinematic', description: 'Sweeping prism film exposure wash', engineMode: 'lightLeak', tintHex: '#FB923C', secondaryHex: '#EC4899', speedDefault: 1.0, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-laser', name: 'Laser', category: 'Fire & FX', description: 'Sweeping high-energy club laser beams', engineMode: 'laser', tintHex: '#3B82F6', secondaryHex: '#A855F7', speedDefault: 1.4, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-fire', name: 'Fire', category: 'Fire & FX', description: 'Rising procedural flames & hot embers', engineMode: 'fire', tintHex: '#F97316', secondaryHex: '#EF4444', speedDefault: 1.2, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-smoke', name: 'Smoke', category: 'Fire & FX', description: 'Drifting volumetric stage fog clouds', engineMode: 'smoke', tintHex: '#94A3B8', secondaryHex: '#334155', speedDefault: 0.8, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-lightning', name: 'Lightning', category: 'Fire & FX', description: 'High-voltage electric bolts & arc flash', engineMode: 'lightning', tintHex: '#60A5FA', secondaryHex: '#C084FC', speedDefault: 1.5, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-sparkle', name: 'Sparkle', category: 'Trending', description: 'Twinkling 4-point star diamond glint', engineMode: 'sparkle', tintHex: '#FDE047', secondaryHex: '#FFFFFF', speedDefault: 1.0, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-particles', name: 'Particles', category: 'Fire & FX', description: 'Floating luminous bokeh dust motes', engineMode: 'particles', tintHex: '#A855F7', secondaryHex: '#38BDF8', speedDefault: 1.0, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-hologram', name: 'Hologram', category: 'Pro', description: 'Sci-fi scanline projection flicker', engineMode: 'hologram', tintHex: '#06B6D4', secondaryHex: '#3B82F6', speedDefault: 1.3, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-3d-zoom', name: '3D Zoom', category: 'Motion & 3D', description: 'Dynamic 3D dolly push & tilt warp', engineMode: 'zoom3d', tintHex: '#8B5CF6', secondaryHex: '#2563EB', speedDefault: 1.1, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-chromatic', name: 'Chromatic Aberration', category: 'Glitch & RGB', description: 'Optical lens edge color fringing', engineMode: 'chromatic', tintHex: '#38BDF8', secondaryHex: '#F43F5E', speedDefault: 1.0, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-pixelate', name: 'Pixelate', category: 'Artistic', description: '8-bit retro mosaic grid quantizer', engineMode: 'pixelate', tintHex: '#6366F1', secondaryHex: '#22D3EE', speedDefault: 1.0, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-cartoon', name: 'Cartoon', category: 'Artistic', description: 'Cel-shaded ink edges & quantized color', engineMode: 'cartoon', tintHex: '#EC4899', secondaryHex: '#F59E0B', speedDefault: 1.0, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-sketch', name: 'Sketch', category: 'Artistic', description: 'Charcoal & pencil outline drawing', engineMode: 'sketch', tintHex: '#E4E4E7', secondaryHex: '#27272A', speedDefault: 1.0, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-negative', name: 'Negative', category: 'Artistic', description: 'Inverted film color negative look', engineMode: 'negative', tintHex: '#22D3EE', secondaryHex: '#A855F7', speedDefault: 1.0, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-mirror', name: 'Mirror', category: 'Motion & 3D', description: 'Symmetrical horizon mirror split', engineMode: 'mirror', tintHex: '#8B5CF6', secondaryHex: '#1D4ED8', speedDefault: 1.0, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-ripple', name: 'Ripple', category: 'Motion & 3D', description: 'Liquid radial water surface ripple', engineMode: 'ripple', tintHex: '#0EA5E9', secondaryHex: '#6366F1', speedDefault: 1.2, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-wave', name: 'Wave', category: 'Motion & 3D', description: 'Fluid horizontal sine wave warp', engineMode: 'wave', tintHex: '#3B82F6', secondaryHex: '#8B5CF6', speedDefault: 1.2, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-distortion', name: 'Distortion', category: 'Glitch & RGB', description: 'Fisheye barrel optical lens warp', engineMode: 'distortion', tintHex: '#A855F7', secondaryHex: '#EC4899', speedDefault: 1.0, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-film-grain', name: 'Film Grain', category: 'Retro & Film', description: '35mm silver halide organic grain', engineMode: 'filmGrain', tintHex: '#A1A1AA', secondaryHex: '#18181B', speedDefault: 1.0, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-rgb-neon', name: 'RGB Neon', category: 'Glow & Neon', description: 'Cycling RGB edge outline illumination', engineMode: 'rgbNeon', tintHex: '#A855F7', secondaryHex: '#3B82F6', speedDefault: 1.4, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-strobe', name: 'Strobe', category: 'Trending', description: 'Fast nightclub shutter strobe flash', engineMode: 'strobe', tintHex: '#FFFFFF', secondaryHex: '#3B82F6', speedDefault: 1.8, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-color-flash', name: 'Color Flash', category: 'Trending', description: 'Beat-pulsed neon purple/blue wash', engineMode: 'colorFlash', tintHex: '#8B5CF6', secondaryHex: '#3B82F6', speedDefault: 1.3, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-speed-lines', name: 'Speed Lines', category: 'Trending', description: 'Anime high-velocity radial action lines', engineMode: 'speedLines', tintHex: '#FFFFFF', secondaryHex: '#38BDF8', speedDefault: 1.4, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-ai-bg-blur', name: 'AI Portrait Bokeh', category: 'AI Background', description: 'AI foreground keep + creamy BG blur', engineMode: 'aiBackground', tintHex: '#8B5CF6', secondaryHex: '#0F172A', speedDefault: 1.0, strengthMult: 1.0, variant: 0 },
+
+  // Explicit Requested 3D Effects & Pro FX
+  { id: 'fx-3d-rotation', name: '3D Rotation', category: '3D Effects', description: 'Smooth 3D Y/X perspective orbital tilt', engineMode: 'rotate3d', tintHex: '#8B5CF6', secondaryHex: '#3B82F6', speedDefault: 1.0, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-3d-flip', name: '3D Flip', category: '3D Effects', description: 'Card-turn horizontal 3D perspective flip', engineMode: 'flip3d', tintHex: '#3B82F6', secondaryHex: '#6366F1', speedDefault: 1.1, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-3d-camera', name: '3D Camera Movement', category: '3D Effects', description: 'Steadicam 3D arc pan & push-in orbit', engineMode: 'cameraMove3d', tintHex: '#38BDF8', secondaryHex: '#8B5CF6', speedDefault: 0.9, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-3d-depth', name: '3D Depth', category: '3D Effects', description: 'Foreground pop + shallow Z-depth bokeh', engineMode: 'depth3d', tintHex: '#6366F1', secondaryHex: '#0F172A', speedDefault: 1.0, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-3d-perspective', name: '3D Perspective', category: '3D Effects', description: 'Dramatic architectural Z-plane keystone', engineMode: 'perspective3d', tintHex: '#A855F7', secondaryHex: '#1E1B4B', speedDefault: 1.0, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-3d-object', name: '3D Object Animation', category: '3D Effects', description: 'Floating 3D hover tilt with rim glow', engineMode: 'object3d', tintHex: '#8B5CF6', secondaryHex: '#22D3EE', speedDefault: 1.1, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-3d-shake', name: '3D Shake', category: '3D Effects', description: 'Multi-axis 3D tilt impact shake', engineMode: 'shake3d', tintHex: '#EF4444', secondaryHex: '#8B5CF6', speedDefault: 1.4, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-3d-parallax', name: '3D Parallax', category: '3D Effects', description: 'Differential foreground/background 3D shift', engineMode: 'parallax3d', tintHex: '#3B82F6', secondaryHex: '#06B6D4', speedDefault: 1.0, strengthMult: 1.0, variant: 0 },
+  { id: 'fx-camera-shake', name: 'Camera Shake', category: 'Motion & 3D', description: 'Action cam handheld punch & sway', engineMode: 'shake', tintHex: '#F97316', secondaryHex: '#18181B', speedDefault: 1.4, strengthMult: 1.15, variant: 1 },
+  { id: 'fx-retro', name: 'Retro', category: 'Retro & Film', description: 'Warm nostalgic 90s CRT analog color', engineMode: 'retroFilm', tintHex: '#F59E0B', secondaryHex: '#7C2D12', speedDefault: 1.0, strengthMult: 1.1, variant: 1 },
+  { id: 'fx-cinematic-hdr', name: 'Cinematic HDR', category: 'Cinematic', description: 'High-contrast theatrical HDR clarity', engineMode: 'hdr', tintHex: '#3B82F6', secondaryHex: '#F97316', speedDefault: 1.0, strengthMult: 1.2, variant: 1 },
+  { id: 'fx-freeze-frame-fx', name: 'Freeze Frame FX', category: 'Pro', description: 'Crisp shutter-stop flash & slate rim', engineMode: 'freezeHold', tintHex: '#38BDF8', secondaryHex: '#FFFFFF', speedDefault: 1.0, strengthMult: 1.0, variant: 0 },
+];
+
+// Curated parameter variations bringing total to 108 real working GPU/procedural presets
+const VARIATION_SPECS: Array<{
+  suffix: string;
+  baseId: string;
+  category: Exclude<EffectStudioCategory, 'All'>;
+  tintHex: string;
+  secondaryHex: string;
+  speedMult: number;
+  strengthMult: number;
+  variant: number;
+  desc: string;
+}> = [
+  // Glow & Neon
+  { suffix: 'Electric Blue', baseId: 'fx-neon-glow', category: 'Glow & Neon', tintHex: '#3B82F6', secondaryHex: '#1D4ED8', speedMult: 1.0, strengthMult: 1.1, variant: 1, desc: 'Electric blue neon edge bloom' },
+  { suffix: 'Hyper Violet', baseId: 'fx-neon-glow', category: 'Glow & Neon', tintHex: '#A855F7', secondaryHex: '#6D28D9', speedMult: 1.2, strengthMult: 1.15, variant: 2, desc: 'Deep violet pulse neon glow' },
+  { suffix: 'Crimson Halo', baseId: 'fx-neon-glow', category: 'Glow & Neon', tintHex: '#EF4444', secondaryHex: '#991B1B', speedMult: 1.0, strengthMult: 1.05, variant: 3, desc: 'Cinema crimson rim glow' },
+  { suffix: 'Golden Aura', baseId: 'fx-bloom', category: 'Glow & Neon', tintHex: '#FBBF24', secondaryHex: '#B45309', speedMult: 0.9, strengthMult: 1.1, variant: 1, desc: 'Warm gold highlight bloom' },
+  { suffix: 'Cyber Cyan', baseId: 'fx-rgb-neon', category: 'Glow & Neon', tintHex: '#06B6D4', secondaryHex: '#3B82F6', speedMult: 1.5, strengthMult: 1.15, variant: 1, desc: 'High-contrast edge neon lines' },
+  { suffix: 'Prism Spectrum', baseId: 'fx-rgb-neon', category: 'Glow & Neon', tintHex: '#EC4899', secondaryHex: '#8B5CF6', speedMult: 2.0, strengthMult: 1.25, variant: 2, desc: 'Fast cycling rainbow outline' },
+  { suffix: 'Dreamy Soft Bloom', baseId: 'fx-bloom', category: 'Glow & Neon', tintHex: '#E0E7FF', secondaryHex: '#818CF8', speedMult: 0.8, strengthMult: 0.9, variant: 2, desc: 'Soft pastel specular halation' },
+
+  // Glitch & RGB
+  { suffix: 'Digital Tear', baseId: 'fx-glitch', category: 'Glitch & RGB', tintHex: '#38BDF8', secondaryHex: '#F43F5E', speedMult: 1.6, strengthMult: 1.2, variant: 1, desc: 'Heavy horizontal block tear' },
+  { suffix: 'Cyberpunk Arc', baseId: 'fx-glitch', category: 'Glitch & RGB', tintHex: '#A855F7', secondaryHex: '#22D3EE', speedMult: 1.1, strengthMult: 0.85, variant: 2, desc: 'Tight cyberpunk RGB glitch' },
+  { suffix: 'Horizontal Shift', baseId: 'fx-rgb-split', category: 'Glitch & RGB', tintHex: '#EF4444', secondaryHex: '#3B82F6', speedMult: 1.2, strengthMult: 1.3, variant: 1, desc: 'Wide horizontal RGB separation' },
+  { suffix: 'Diagonal Prism', baseId: 'fx-rgb-split', category: 'Glitch & RGB', tintHex: '#8B5CF6', secondaryHex: '#06B6D4', speedMult: 1.0, strengthMult: 1.15, variant: 2, desc: 'Diagonal anamorphic channel split' },
+  { suffix: 'Edge Fringe Pro', baseId: 'fx-chromatic', category: 'Glitch & RGB', tintHex: '#60A5FA', secondaryHex: '#F43F5E', speedMult: 1.0, strengthMult: 1.25, variant: 1, desc: 'Strong radial lens chromatic aberration' },
+  { suffix: 'Fisheye Ultra', baseId: 'fx-distortion', category: 'Glitch & RGB', tintHex: '#3B82F6', secondaryHex: '#8B5CF6', speedMult: 1.0, strengthMult: 1.3, variant: 1, desc: 'Wide action-cam barrel warp' },
+  { suffix: 'Pincushion Warp', baseId: 'fx-distortion', category: 'Glitch & RGB', tintHex: '#7C3AED', secondaryHex: '#2563EB', speedMult: 1.0, strengthMult: 1.1, variant: 2, desc: 'Inward optical lens warp' },
+
+  // Blur & Lens
+  { suffix: 'Turbo Speed Blur', baseId: 'fx-motion-blur', category: 'Blur & Lens', tintHex: '#38BDF8', secondaryHex: '#1E293B', speedMult: 1.3, strengthMult: 1.35, variant: 1, desc: 'Intense directional velocity blur' },
+  { suffix: 'Hyper Zoom Streak', baseId: 'fx-zoom-blur', category: 'Blur & Lens', tintHex: '#8B5CF6', secondaryHex: '#3B82F6', speedMult: 1.2, strengthMult: 1.3, variant: 1, desc: 'Fast central tunnel zoom blur' },
+  { suffix: 'Whip Spin Blur', baseId: 'fx-radial-blur', category: 'Blur & Lens', tintHex: '#6366F1', secondaryHex: '#09090B', speedMult: 1.2, strengthMult: 1.25, variant: 1, desc: 'Dynamic spin transition blur' },
+  { suffix: 'Creamy Bokeh', baseId: 'fx-lens-blur', category: 'Blur & Lens', tintHex: '#A78BFA', secondaryHex: '#1E1B4B', speedMult: 1.0, strengthMult: 1.2, variant: 1, desc: 'Shallow depth-of-field bokeh' },
+  { suffix: 'Dream Haze', baseId: 'fx-gaussian-blur', category: 'Blur & Lens', tintHex: '#CBD5E1', secondaryHex: '#334155', speedMult: 1.0, strengthMult: 0.75, variant: 1, desc: 'Subtle soft diffusion blur' },
+  { suffix: 'Privacy Heavy Blur', baseId: 'fx-gaussian-blur', category: 'Blur & Lens', tintHex: '#475569', secondaryHex: '#0F172A', speedMult: 1.0, strengthMult: 1.6, variant: 2, desc: 'Full frosted glass Gaussian blur' },
+
+  // Motion & 3D
+  { suffix: 'Bass Drop Shake', baseId: 'fx-shake', category: 'Motion & 3D', tintHex: '#EF4444', secondaryHex: '#8B5CF6', speedMult: 1.7, strengthMult: 1.35, variant: 1, desc: 'Heavy beat-impact tremor shake' },
+  { suffix: 'Gentle Handheld', baseId: 'fx-shake', category: 'Motion & 3D', tintHex: '#F59E0B', secondaryHex: '#78350F', speedMult: 0.65, strengthMult: 0.6, variant: 2, desc: 'Natural documentary handheld sway' },
+  { suffix: '3D Dolly Pump', baseId: 'fx-3d-zoom', category: 'Motion & 3D', tintHex: '#3B82F6', secondaryHex: '#8B5CF6', speedMult: 1.4, strengthMult: 1.25, variant: 1, desc: 'Beat-synced 3D camera push' },
+  { suffix: 'Slow 3D Drift', baseId: 'fx-3d-zoom', category: 'Motion & 3D', tintHex: '#6366F1', secondaryHex: '#1E1B4B', speedMult: 0.6, strengthMult: 0.85, variant: 2, desc: 'Smooth cinematic slow 3D zoom' },
+  { suffix: 'Quad Kaleido', baseId: 'fx-mirror', category: 'Motion & 3D', tintHex: '#8B5CF6', secondaryHex: '#06B6D4', speedMult: 1.0, strengthMult: 1.0, variant: 1, desc: '4-quadrant symmetrical mirror' },
+  { suffix: 'Vertical Mirror', baseId: 'fx-mirror', category: 'Motion & 3D', tintHex: '#3B82F6', secondaryHex: '#1E293B', speedMult: 1.0, strengthMult: 1.0, variant: 2, desc: 'Top-bottom water reflection mirror' },
+  { suffix: 'Water Drop Ripple', baseId: 'fx-ripple', category: 'Motion & 3D', tintHex: '#0EA5E9', secondaryHex: '#0369A1', speedMult: 1.5, strengthMult: 1.2, variant: 1, desc: 'Expanding pond shockwave ripple' },
+  { suffix: 'Heat Wave Shimmer', baseId: 'fx-wave', category: 'Motion & 3D', tintHex: '#F97316', secondaryHex: '#B45309', speedMult: 1.8, strengthMult: 0.9, variant: 1, desc: 'Desert mirage heat wave distortion' },
+  { suffix: 'Deep Ocean Wave', baseId: 'fx-wave', category: 'Motion & 3D', tintHex: '#2563EB', secondaryHex: '#0F172A', speedMult: 0.9, strengthMult: 1.3, variant: 2, desc: 'Slow rolling underwater wave' },
+
+  // Retro & Film
+  { suffix: 'Camcorder 1998', baseId: 'fx-vhs', category: 'Retro & Film', tintHex: '#38BDF8', secondaryHex: '#F59E0B', speedMult: 1.2, strengthMult: 1.2, variant: 1, desc: 'Heavy tape jitter & tracking bar' },
+  { suffix: 'Lo-Fi Cassette', baseId: 'fx-vhs', category: 'Retro & Film', tintHex: '#A855F7', secondaryHex: '#4C1D95', speedMult: 0.8, strengthMult: 0.85, variant: 2, desc: 'Warm nostalgic VHS scanlines' },
+  { suffix: 'Super 8mm', baseId: 'fx-retro-film', category: 'Retro & Film', tintHex: '#EA580C', secondaryHex: '#431407', speedMult: 1.1, strengthMult: 1.15, variant: 1, desc: 'Golden home-movie 8mm projector' },
+  { suffix: '1970s Polaroid', baseId: 'fx-vintage', category: 'Retro & Film', tintHex: '#FBBF24', secondaryHex: '#713F12', speedMult: 1.0, strengthMult: 1.1, variant: 1, desc: 'Warm faded instant film look' },
+  { suffix: 'Classic Sepia', baseId: 'fx-vintage', category: 'Retro & Film', tintHex: '#92400E', secondaryHex: '#1C1917', speedMult: 1.0, strengthMult: 1.3, variant: 2, desc: 'Deep archival monochrome brown' },
+  { suffix: 'ISO 3200 Grain', baseId: 'fx-film-grain', category: 'Retro & Film', tintHex: '#D4D4D8', secondaryHex: '#18181B', speedMult: 1.2, strengthMult: 1.4, variant: 1, desc: 'Heavy high-ISO cinema film grain' },
+
+  // Cinematic & Pro
+  { suffix: '2.39 Scope', baseId: 'fx-cinematic', category: 'Cinematic', tintHex: '#09090B', secondaryHex: '#3F3F46', speedMult: 1.0, strengthMult: 1.1, variant: 1, desc: 'Letterbox widescreen cinema frame' },
+  { suffix: 'Anamorphic Streak', baseId: 'fx-lens-flare', category: 'Cinematic', tintHex: '#38BDF8', secondaryHex: '#1D4ED8', speedMult: 0.8, strengthMult: 1.2, variant: 1, desc: 'Blue sci-fi cinema lens flare' },
+  { suffix: 'Sunset Optical Flare', baseId: 'fx-lens-flare', category: 'Cinematic', tintHex: '#FB923C', secondaryHex: '#FACC15', speedMult: 0.9, strengthMult: 1.15, variant: 2, desc: 'Warm golden sun flare streak' },
+  { suffix: 'Amber Burn Leak', baseId: 'fx-light-leak', category: 'Cinematic', tintHex: '#F97316', secondaryHex: '#DC2626', speedMult: 1.1, strengthMult: 1.2, variant: 1, desc: 'Fiery film edge burn light leak' },
+  { suffix: 'Prism Violet Leak', baseId: 'fx-light-leak', category: 'Cinematic', tintHex: '#8B5CF6', secondaryHex: '#3B82F6', speedMult: 1.2, strengthMult: 1.15, variant: 2, desc: 'Purple-blue crystal prism wash' },
+  { suffix: '4K HDR Clarity', baseId: 'fx-hdr', category: 'Pro', tintHex: '#3B82F6', secondaryHex: '#06B6D4', speedMult: 1.0, strengthMult: 1.25, variant: 1, desc: 'Crisp high-dynamic-range tone' },
+  { suffix: 'Sci-Fi Cyber HUD', baseId: 'fx-hologram', category: 'Pro', tintHex: '#3B82F6', secondaryHex: '#8B5CF6', speedMult: 1.4, strengthMult: 1.15, variant: 1, desc: 'Futuristic hologram scan grid' },
+
+  // Trending Flash / Strobe / Speed
+  { suffix: 'Club Strobe', baseId: 'fx-strobe', category: 'Trending', tintHex: '#FFFFFF', secondaryHex: '#8B5CF6', speedMult: 2.2, strengthMult: 1.2, variant: 1, desc: 'Rapid concert blackout strobe' },
+  { suffix: 'Purple Blue Pulse', baseId: 'fx-color-flash', category: 'Trending', tintHex: '#8B5CF6', secondaryHex: '#3B82F6', speedMult: 1.5, strengthMult: 1.15, variant: 1, desc: 'Alternating neon color flashes' },
+  { suffix: 'Crimson Beat Flash', baseId: 'fx-color-flash', category: 'Trending', tintHex: '#EF4444', secondaryHex: '#EC4899', speedMult: 1.5, strengthMult: 1.15, variant: 2, desc: 'High-energy red flash pulse' },
+  { suffix: 'Soft White Flash', baseId: 'fx-flash', category: 'Trending', tintHex: '#F8FAFC', secondaryHex: '#CBD5E1', speedMult: 0.9, strengthMult: 0.75, variant: 1, desc: 'Gentle dreamy flash transition' },
+  { suffix: 'Anime Hyper Speed', baseId: 'fx-speed-lines', category: 'Trending', tintHex: '#38BDF8', secondaryHex: '#FFFFFF', speedMult: 1.8, strengthMult: 1.25, variant: 1, desc: 'Intense radial anime speed streaks' },
+  { suffix: 'Gold Glint Sparkle', baseId: 'fx-sparkle', category: 'Trending', tintHex: '#FACC15', secondaryHex: '#FEF08A', speedMult: 1.1, strengthMult: 1.2, variant: 1, desc: 'Luxury golden 4-point star sparkles' },
+  { suffix: 'Diamond Glitter', baseId: 'fx-sparkle', category: 'Trending', tintHex: '#E0F2FE', secondaryHex: '#A855F7', speedMult: 1.3, strengthMult: 1.3, variant: 2, desc: 'Dense prismatic diamond glints' },
+
+  // Fire & FX
+  { suffix: 'Cyber Blue Laser', baseId: 'fx-laser', category: 'Fire & FX', tintHex: '#3B82F6', secondaryHex: '#06B6D4', speedMult: 1.6, strengthMult: 1.2, variant: 1, desc: 'Scanning dual blue club lasers' },
+  { suffix: 'Purple Rave Laser', baseId: 'fx-laser', category: 'Fire & FX', tintHex: '#A855F7', secondaryHex: '#EC4899', speedMult: 1.8, strengthMult: 1.25, variant: 2, desc: 'Crisscross neon rave lasers' },
+  { suffix: 'Inferno Embers', baseId: 'fx-fire', category: 'Fire & FX', tintHex: '#EA580C', secondaryHex: '#FACC15', speedMult: 1.4, strengthMult: 1.3, variant: 1, desc: 'Rising glowing fire embers & heat' },
+  { suffix: 'Blue Plasma Flame', baseId: 'fx-fire', category: 'Fire & FX', tintHex: '#3B82F6', secondaryHex: '#8B5CF6', speedMult: 1.3, strengthMult: 1.2, variant: 2, desc: 'Mystic blue plasma flame rim' },
+  { suffix: 'Thick Stage Mist', baseId: 'fx-smoke', category: 'Fire & FX', tintHex: '#CBD5E1', secondaryHex: '#475569', speedMult: 0.7, strengthMult: 1.3, variant: 1, desc: 'Layered cinematic dry-ice fog' },
+  { suffix: 'Violet Haze Smoke', baseId: 'fx-smoke', category: 'Fire & FX', tintHex: '#8B5CF6', secondaryHex: '#1E1B4B', speedMult: 0.9, strengthMult: 1.15, variant: 2, desc: 'Moody purple neon stage smoke' },
+  { suffix: 'Thunderstorm Arc', baseId: 'fx-lightning', category: 'Fire & FX', tintHex: '#93C5FD', secondaryHex: '#FFFFFF', speedMult: 1.9, strengthMult: 1.3, variant: 1, desc: 'Bright branching sky lightning bolts' },
+  { suffix: 'Purple Volt Bolt', baseId: 'fx-lightning', category: 'Fire & FX', tintHex: '#C084FC', secondaryHex: '#3B82F6', speedMult: 1.7, strengthMult: 1.25, variant: 2, desc: 'Neon purple electric discharge' },
+  { suffix: 'Magic Violet Dust', baseId: 'fx-particles', category: 'Fire & FX', tintHex: '#A855F7', secondaryHex: '#E9D5FF', speedMult: 0.9, strengthMult: 1.2, variant: 1, desc: 'Floating glowing magic dust motes' },
+  { suffix: 'Cyber Snow', baseId: 'fx-particles', category: 'Fire & FX', tintHex: '#E0F2FE', secondaryHex: '#38BDF8', speedMult: 1.1, strengthMult: 1.15, variant: 2, desc: 'Drifting soft bokeh particles' },
+
+  // Artistic
+  { suffix: '16-Bit Mosaic', baseId: 'fx-pixelate', category: 'Artistic', tintHex: '#3B82F6', secondaryHex: '#8B5CF6', speedMult: 1.0, strengthMult: 0.75, variant: 1, desc: 'Fine 16-bit pixel art filter' },
+  { suffix: 'Blocky Censor', baseId: 'fx-pixelate', category: 'Artistic', tintHex: '#6366F1', secondaryHex: '#1E293B', speedMult: 1.0, strengthMult: 1.5, variant: 2, desc: 'Large mosaic pixel blocks' },
+  { suffix: 'Anime Cel Ink', baseId: 'fx-cartoon', category: 'Artistic', tintHex: '#F43F5E', secondaryHex: '#3B82F6', speedMult: 1.0, strengthMult: 1.15, variant: 1, desc: 'Bold black ink outlines & vivid fill' },
+  { suffix: 'Charcoal Paper', baseId: 'fx-sketch', category: 'Artistic', tintHex: '#F4F4F5', secondaryHex: '#18181B', speedMult: 1.0, strengthMult: 1.15, variant: 1, desc: 'High-contrast graphite pencil sketch' },
+  { suffix: 'Neon Blueprint', baseId: 'fx-negative', category: 'Artistic', tintHex: '#3B82F6', secondaryHex: '#06B6D4', speedMult: 1.0, strengthMult: 1.0, variant: 1, desc: 'Solarized blueprint color invert' },
+
+  // AI Background Effects
+  { suffix: 'AI Neon BG Aura', baseId: 'fx-ai-bg-blur', category: 'AI Background', tintHex: '#8B5CF6', secondaryHex: '#3B82F6', speedMult: 1.0, strengthMult: 1.15, variant: 1, desc: 'Adds purple-blue neon glow behind subject' },
+  { suffix: 'AI Stage Spotlight', baseId: 'fx-ai-bg-blur', category: 'AI Background', tintHex: '#38BDF8', secondaryHex: '#050507', speedMult: 1.0, strengthMult: 1.2, variant: 2, desc: 'Dims & blurs background behind subject' },
+  { suffix: 'AI Cyber BG Tint', baseId: 'fx-ai-bg-blur', category: 'AI Background', tintHex: '#A855F7', secondaryHex: '#1E1B4B', speedMult: 1.0, strengthMult: 1.1, variant: 3, desc: 'Replaces background mood with cyber mist' },
+];
+
+const EXTRA_PRO_EFFECTS: StudioEffectPreset[] = VARIATION_SPECS.map((v, idx) => {
+  const base = CORE_EFFECTS.find((c) => c.id === v.baseId)!;
+  return {
+    id: `${v.baseId}-v${idx + 1}`,
+    name: `${base.name} · ${v.suffix}`,
+    category: v.category,
+    description: v.desc,
+    engineMode: base.engineMode,
+    tintHex: v.tintHex,
+    secondaryHex: v.secondaryHex,
+    speedDefault: Number((base.speedDefault * v.speedMult).toFixed(2)),
+    strengthMult: v.strengthMult,
+    variant: v.variant,
+    glowPreset: base.glowPreset,
+  };
+});
+
+export const ALL_STUDIO_EFFECTS: StudioEffectPreset[] = [
+  ...CORE_EFFECTS,
+  ...EXTRA_PRO_EFFECTS,
+];
+
+export const STUDIO_FILTER_CATEGORIES = [
+  'All',
+  'Cinematic',
+  'Moody',
+  'HDR',
+  'Warm',
+  'Cool',
+  'Vintage',
+  'Retro',
+  'Film',
+  'Portrait',
+  'Night',
+  'Neon',
+  'Black & White',
+  'Teal & Orange',
+  'Golden Hour',
+  'Dark Aesthetic',
+  'Color LUTs',
+  'Custom',
+] as const;
+
+export type StudioFilterCategory = (typeof STUDIO_FILTER_CATEGORIES)[number];
+
+export const FILTER_CATEGORY_MATCH: Record<string, StudioFilterCategory[]> = {
+  none: ['All'],
+  'teal-orange': ['Cinematic', 'Teal & Orange'],
+  'teal-orange-pro': ['Cinematic', 'Teal & Orange'],
+  'kodak-portra': ['Film', 'Portrait', 'Warm'],
+  'portrait-glow': ['Portrait', 'Warm'],
+  'noir-bw': ['Black & White', 'Moody'],
+  'silver-leica': ['Black & White', 'Cinematic'],
+  'tokyo-neon': ['Night', 'Neon', 'Moody'],
+  'warm-golden': ['Warm', 'Golden Hour'],
+  'sunset-amber': ['Golden Hour', 'Warm'],
+  'matte-film': ['Film', 'Moody'],
+  'arctic-crisp': ['Cool'],
+  'vintage-78': ['Vintage', 'Retro', 'Film'],
+  'vivid-pop': ['HDR'],
+  'hdr-pro': ['HDR'],
+  'hdr-neon': ['HDR', 'Night', 'Neon'],
+  'moody-slate': ['Moody', 'Dark Aesthetic'],
+  'dark-aesthetic': ['Dark Aesthetic', 'Moody'],
+  'midnight-violet': ['Dark Aesthetic', 'Night'],
+};
+
+const PRESET_TO_STUDIO_CAT: Record<string, StudioFilterCategory[]> = {
+  Clean: ['All'],
+  Cinema: ['Cinematic'],
+  Cinematic: ['Cinematic'],
+  Mood: ['Moody'],
+  Moody: ['Moody'],
+  Vivid: ['HDR'],
+  HDR: ['HDR'],
+  Vintage: ['Vintage', 'Retro'],
+  Retro: ['Retro', 'Vintage'],
+  Warm: ['Warm'],
+  Cool: ['Cool'],
+  Film: ['Film'],
+  Portrait: ['Portrait'],
+  Night: ['Night'],
+  Neon: ['Neon', 'Night'],
+  'Black & White': ['Black & White'],
+  'Teal & Orange': ['Teal & Orange', 'Cinematic'],
+  'Golden Hour': ['Golden Hour', 'Warm'],
+  'Dark Aesthetic': ['Dark Aesthetic', 'Moody'],
+};
+
+export function matchesStudioFilterCategory(
+  preset: FilterPreset,
+  category: StudioFilterCategory
+): boolean {
+  if (category === 'All') return true;
+  if (preset.id === 'none') return false;
+  const legacyMatches = FILTER_CATEGORY_MATCH[preset.id];
+  if (legacyMatches && legacyMatches.includes(category)) return true;
+  const catMatches = PRESET_TO_STUDIO_CAT[preset.category];
+  if (catMatches && catMatches.includes(category)) return true;
+  return preset.category.toLowerCase() === category.toLowerCase();
+}
