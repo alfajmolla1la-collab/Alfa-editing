@@ -611,6 +611,195 @@ export const FILTER_PRESETS: FilterPreset[] = [
       tintOverlay: s.tint,
     }));
   })(),
+  ...(() => {
+    // Programmatically generate 400+ calibrated studio color grades across all CapCut-style categories (520+ total)
+    const packs: Array<{
+      cat: FilterPreset['category'];
+      prefix: string;
+      names: string[];
+      palettes: Array<[string, string, string]>;
+      base: Partial<ColorGrade>;
+      css?: string;
+    }> = [
+      {
+        cat: 'Cinema',
+        prefix: 'cinx',
+        names: ['Anamorphic', 'IMAX', 'Sundance', 'Vesper', 'Obsidian', 'Nocturne', 'A24', 'Velvet', 'Horizon', 'Apex', 'Solstice', 'Prism', 'Mirage', 'Zenith', 'Eclipse'],
+        palettes: [
+          ['#0F766E', '#F97316', '#0D9488'],
+          ['#1E3A8A', '#F59E0B', '#2563EB'],
+          ['#312E81', '#EC4899', '#6366F1'],
+          ['#064E3B', '#CA8A04', '#10B981'],
+          ['#7F1D1D', '#334155', '#EF4444'],
+        ],
+        base: { contrast: 18, saturation: 6, vignette: 24, highlights: -10, shadows: -6 },
+      },
+      {
+        cat: 'HDR',
+        prefix: 'hdrx',
+        names: ['Ultra', 'Dolby', 'Crystal', 'Hyper', 'Clarity', 'Quantum', 'Dynamic', 'Titan', 'Vivid', 'Laser', 'Radiance', 'Vortex'],
+        palettes: [
+          ['#06B6D4', '#3B82F6', '#22D3EE'],
+          ['#10B981', '#0284C7', '#34D399'],
+          ['#F59E0B', '#EF4444', '#FBBF24'],
+          ['#8B5CF6', '#EC4899', '#A855F7'],
+        ],
+        base: { contrast: 24, saturation: 28, highlights: -20, shadows: 22, sharpen: 30, clarity: 22 },
+      },
+      {
+        cat: 'Warm',
+        prefix: 'wrmx',
+        names: ['Amber', 'Saffron', 'Honey', 'Cinnamon', 'Terracotta', 'Apricot', 'Copper', 'Sienna', 'Nectar', 'Brioche', 'Sol', 'Dune'],
+        palettes: [
+          ['#F59E0B', '#78350F', '#FBBF24'],
+          ['#EA580C', '#451A03', '#FB923C'],
+          ['#E11D48', '#B45309', '#FDA4AF'],
+        ],
+        base: { temperature: 24, brightness: 5, saturation: 14, tint: 6 },
+      },
+      {
+        cat: 'Cool',
+        prefix: 'colx',
+        names: ['Glacier', 'Cobalt', 'Arctic', 'Fjord', 'Frost', 'Zephyr', 'Cerulean', 'Tundra', 'Mist', 'Polar', 'Iceberg', 'Marine'],
+        palettes: [
+          ['#38BDF8', '#0F172A', '#7DD3FC'],
+          ['#2563EB', '#1E1B4B', '#60A5FA'],
+          ['#14B8A6', '#083344', '#2DD4BF'],
+        ],
+        base: { temperature: -26, contrast: 14, saturation: 4, tint: -8 },
+      },
+      {
+        cat: 'Film',
+        prefix: 'flmx',
+        names: ['Kodak', 'Fuji', 'Portra', 'CineStill', 'Agfa', 'Ektar', 'Super8', 'Silver', 'Celluloid', 'Leica', 'Hassel', 'Ilford'],
+        palettes: [
+          ['#FACC15', '#92400E', '#FDE047'],
+          ['#34D399', '#1E293B', '#6EE7B7'],
+          ['#FB7185', '#4C1D95', '#FDA4AF'],
+        ],
+        base: { contrast: 12, saturation: 10, fade: 14, vignette: 18 },
+        css: 'sepia(0.12)',
+      },
+      {
+        cat: 'Vintage',
+        prefix: 'vinx',
+        names: ['Polaroid', '1974', 'Archive', 'Sepia', 'Analog', 'Retrograde', 'Heirloom', 'Gramophone', 'Parlor', 'Cassette', 'Dusty', 'Nostalgia'],
+        palettes: [
+          ['#D97706', '#292524', '#FDE68A'],
+          ['#9A3412', '#1C1917', '#FDBA74'],
+          ['#BE123C', '#3F3F46', '#FDA4AF'],
+        ],
+        base: { saturation: -24, temperature: 18, fade: 22, vignette: 28 },
+        css: 'sepia(0.32)',
+      },
+      {
+        cat: 'Neon',
+        prefix: 'neox',
+        names: ['Cyber', 'Hyperion', 'Laser', 'Arcade', 'Synth', 'Plasma', 'Volt', 'Pulse', 'Phantom', 'Matrix', 'Nitro', 'Rave'],
+        palettes: [
+          ['#22D3EE', '#8B5CF6', '#06B6D4'],
+          ['#EC4899', '#3B82F6', '#F472B6'],
+          ['#84CC16', '#0EA5E9', '#22C55E'],
+          ['#EF4444', '#A855F7', '#F43F5E'],
+        ],
+        base: { contrast: 26, saturation: 40, sharpen: 18, vibrance: 26 },
+      },
+      {
+        cat: 'Mood',
+        prefix: 'moox',
+        names: ['Storm', 'Slate', 'Obsidian', 'Shadow', 'Rain', 'Moss', 'Ash', 'Ink', 'Dusk', 'Gloom', 'Raven', 'Fog'],
+        palettes: [
+          ['#475569', '#09090B', '#64748B'],
+          ['#065F46', '#020617', '#059669'],
+          ['#312E81', '#09090B', '#4338CA'],
+        ],
+        base: { exposure: -8, contrast: 20, saturation: -28, shadows: -16, vignette: 34 },
+      },
+      {
+        cat: 'Portrait',
+        prefix: 'prtx',
+        names: ['Velvet Skin', 'Porcelain', 'Glow Face', 'Editorial', 'Soft Studio', 'Peach Silk', 'Creator', 'Ivory', 'Natural', 'Beauty'],
+        palettes: [
+          ['#FECDD3', '#FFFBEB', '#FDA4AF'],
+          ['#FED7AA', '#78350F', '#FDBA74'],
+          ['#E0F2FE', '#6366F1', '#BAE6FD'],
+        ],
+        base: { brightness: 6, contrast: 4, highlights: -12, shadows: 14, temperature: 8, sharpen: 10 },
+      },
+      {
+        cat: 'Black & White',
+        prefix: 'bwx',
+        names: ['Noir', 'Leica Mono', 'Silver Plate', 'Tri-X', 'Carbon', 'Alabaster', 'Monolith', 'Charcoal', 'Graphite', 'Platinum'],
+        palettes: [
+          ['#E4E4E7', '#09090B', '#A1A1AA'],
+          ['#CBD5E1', '#1E293B', '#94A3B8'],
+        ],
+        base: { saturation: -100, contrast: 28, vignette: 24, clarity: 18 },
+      },
+      {
+        cat: 'Night',
+        prefix: 'ngtx',
+        names: ['Midnight', 'Neon Ave', '2AM', 'Moonlight', 'Subway', 'Sodium', 'Twilight', 'Tokyo Rain', 'Streetlamp', 'Abyss'],
+        palettes: [
+          ['#1E1B4B', '#020617', '#6366F1'],
+          ['#0284C7', '#09090B', '#38BDF8'],
+          ['#9333EA', '#09090B', '#C084FC'],
+        ],
+        base: { contrast: 22, temperature: -16, shadows: 16, highlights: -14, vignette: 28 },
+      },
+      {
+        cat: 'Dark Aesthetic',
+        prefix: 'drkx',
+        names: ['Onyx', 'Phantom', 'Shadow Ink', 'Blood Moon', 'Stealth', 'Goth', 'Void', 'Obsidian Pro', 'Nightshade', 'Vanta'],
+        palettes: [
+          ['#27272A', '#020617', '#52525B'],
+          ['#7F1D1D', '#09090B', '#991B1B'],
+          ['#1E3A8A', '#020617', '#1D4ED8'],
+        ],
+        base: { exposure: -12, contrast: 26, saturation: -24, vignette: 40 },
+      },
+    ];
+
+    const tones = ['I', 'II', 'III', 'Pro'];
+    const out: FilterPreset[] = [];
+    for (const pack of packs) {
+      let idx = 0;
+      for (const name of pack.names) {
+        for (const tone of tones) {
+          idx++;
+          const pal = pack.palettes[idx % pack.palettes.length];
+          const delta = ((idx % 5) - 2) * 4;
+          const tintAlpha = pack.cat === 'Neon' ? 0.16 : pack.cat === 'Cinema' || pack.cat === 'Night' ? 0.11 : 0.08;
+          out.push({
+            id: `${pack.prefix}-${idx}`,
+            name: `${name} ${tone}`,
+            category: pack.cat,
+            previewGradient: `linear-gradient(135deg, ${pal[0]}, ${pal[1]})`,
+            cssFilter: pack.css ?? 'none',
+            gradeOffset: {
+              ...pack.base,
+              contrast: (pack.base.contrast ?? 0) + delta,
+              brightness: (pack.base.brightness ?? 0) + (idx % 3 === 0 ? 4 : -2),
+              temperature: (pack.base.temperature ?? 0) + delta * 1.2,
+              saturation:
+                pack.cat === 'Black & White'
+                  ? -100
+                  : (pack.base.saturation ?? 0) + ((idx % 4) - 1) * 5,
+            },
+            tintOverlay:
+              pack.cat === 'Black & White'
+                ? undefined
+                : {
+                    color: pal[2],
+                    alpha: tintAlpha,
+                    blend: pack.cat === 'Neon' ? 'screen' : 'soft-light',
+                  },
+          });
+        }
+      }
+    }
+    return out;
+  })(),
 ];
 
 export const EFFECT_PRESETS: EffectPreset[] = [
@@ -832,12 +1021,36 @@ export const TEMPLATE_DEFS: TemplateDef[] = [
 
 export function createDefaultTracks(): Track[] {
   return [
-    { id: 'track-text', kind: 'text', label: 'Text & Captions', muted: false, locked: false, hidden: false },
-    { id: 'track-effect', kind: 'effect', label: 'Effects FX', muted: false, locked: false, hidden: false },
-    { id: 'track-overlay', kind: 'overlay', label: 'Overlay / PiP', muted: false, locked: false, hidden: false },
+    { id: 'track-text', kind: 'text', label: 'Text', muted: false, locked: false, hidden: false },
+    { id: 'track-sticker', kind: 'sticker', label: 'Stickers', muted: false, locked: false, hidden: false },
+    { id: 'track-animation', kind: 'animation', label: 'Animation', muted: false, locked: false, hidden: false },
+    { id: 'track-effect', kind: 'effect', label: 'Effects', muted: false, locked: false, hidden: false },
+    { id: 'track-filter', kind: 'filter', label: 'Filters', muted: false, locked: false, hidden: false },
+    { id: 'track-overlay', kind: 'overlay', label: 'Overlay / PIP', muted: false, locked: false, hidden: false },
     { id: 'track-video', kind: 'video', label: 'Main Video', muted: false, locked: false, hidden: false },
-    { id: 'track-audio', kind: 'audio', label: 'Audio & Music', muted: false, locked: false, hidden: false },
+    { id: 'track-audio', kind: 'audio', label: 'Audio', muted: false, locked: false, hidden: false },
+    { id: 'track-music', kind: 'music', label: 'Music', muted: false, locked: false, hidden: false },
   ];
+}
+
+export function ensureStudioTracks(tracks: Track[]): Track[] {
+  const defaults = createDefaultTracks();
+  const existingKinds = new Set(tracks.map((t) => t.kind));
+  const missing = defaults.filter((d) => !existingKinds.has(d.kind));
+  if (missing.length === 0) return tracks;
+
+  const result = [...tracks];
+  const videoIdx = result.findIndex((t) => t.kind === 'video');
+  for (const m of missing) {
+    if (m.kind === 'audio' || m.kind === 'music') {
+      result.push(m);
+    } else if (videoIdx >= 0) {
+      result.splice(videoIdx, 0, m);
+    } else {
+      result.unshift(m);
+    }
+  }
+  return result;
 }
 
 export function createBaseClip(

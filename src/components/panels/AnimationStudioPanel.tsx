@@ -24,6 +24,12 @@ interface AnimationStudioPanelProps {
   activeTab?: AnimationSlotTab;
   onTabChange?: (tab: AnimationSlotTab) => void;
   onUpdateClip: (clipId: string, updater: (c: TimelineClip) => TimelineClip, commit?: boolean) => void;
+  onAddAnimationLayerClip?: (
+    presetId: ClipAnimationPresetId,
+    speed: number,
+    intensity: number,
+    direction: ClipAnimationDirection
+  ) => void;
   onSelectTool: (tool: ToolId | null) => void;
 }
 
@@ -71,6 +77,7 @@ export const AnimationStudioPanel: React.FC<AnimationStudioPanelProps> = ({
   activeTab,
   onTabChange,
   onUpdateClip,
+  onAddAnimationLayerClip,
   onSelectTool,
 }) => {
   const [localTab, setLocalTab] = useState<AnimationSlotTab>('in');
@@ -133,20 +140,39 @@ export const AnimationStudioPanel: React.FC<AnimationStudioPanelProps> = ({
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="text-xs font-semibold text-white truncate">{targetClip.name}</div>
-          <div className="text-[11px] text-purple-300">
+          <div className="text-[11px] text-cyan-300">
             {activeCount > 0 ? `${activeCount} active animation slot${activeCount > 1 ? 's' : ''}` : 'Tap any preset below'}
           </div>
         </div>
-        {activeCount > 0 && (
-          <button
-            type="button"
-            onClick={resetAllAnimations}
-            className="px-2.5 py-1.5 rounded-lg bg-[#161822] hover:bg-zinc-800 border border-zinc-800 text-[11px] text-zinc-300 flex items-center gap-1 cursor-pointer shrink-0"
-          >
-            <RotateCcw className="w-3 h-3" />
-            <span>Reset</span>
-          </button>
-        )}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onAddAnimationLayerClip && currentSlot.presetId !== 'none' && (
+            <button
+              type="button"
+              onClick={() =>
+                onAddAnimationLayerClip(
+                  currentSlot.presetId,
+                  currentSlot.speed,
+                  currentSlot.intensity,
+                  currentSlot.direction
+                )
+              }
+              className="px-2.5 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-[11px] font-semibold text-emerald-200 flex items-center gap-1 cursor-pointer"
+            >
+              <Layers className="w-3 h-3" />
+              <span>+ Track Layer</span>
+            </button>
+          )}
+          {activeCount > 0 && (
+            <button
+              type="button"
+              onClick={resetAllAnimations}
+              className="px-2.5 py-1.5 rounded-lg bg-[#161822] hover:bg-zinc-800 border border-zinc-800 text-[11px] text-zinc-300 flex items-center gap-1 cursor-pointer shrink-0"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>Reset</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Sub-tabs: In | Out | Combo | Custom */}
@@ -161,20 +187,20 @@ export const AnimationStudioPanel: React.FC<AnimationStudioPanelProps> = ({
               onClick={() => setSlotTab(t.id)}
               className={`min-h-[34px] rounded-lg text-xs font-semibold relative flex items-center justify-center gap-1 transition-all cursor-pointer ${
                 isSelected
-                  ? 'bg-gradient-to-r from-purple-600 to-blue-600 text-white shadow'
+                  ? 'bg-cyan-500 text-zinc-950 font-bold shadow'
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
               <span>{t.label}</span>
               {hasPreset && (
-                <span className="w-1.5 h-1.5 rounded-full bg-cyan-300" />
+                <span className={`w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-zinc-950' : 'bg-cyan-400'}`} />
               )}
             </button>
           );
         })}
       </div>
 
-      {/* 20 Animation Presets Grid */}
+      {/* 21 Animation Presets Grid */}
       <div className="grid grid-cols-3 gap-2">
         {CLIP_ANIMATION_PRESETS.map((preset) => {
           const isActive = currentSlot.presetId === preset.id;
@@ -185,7 +211,7 @@ export const AnimationStudioPanel: React.FC<AnimationStudioPanelProps> = ({
               onClick={() => updateSlot({ presetId: preset.id }, true)}
               className={`group rounded-xl p-2 border text-left transition-all cursor-pointer flex flex-col gap-1.5 ${
                 isActive
-                  ? 'bg-purple-600/20 border-purple-500 ring-1 ring-purple-400/50'
+                  ? 'bg-cyan-500/15 border-cyan-400 ring-1 ring-cyan-400/50'
                   : 'bg-[#141620] border-zinc-800 hover:border-zinc-600'
               }`}
             >

@@ -568,27 +568,40 @@ export async function captureFreezeFrameBlob(videoUrl: string, timeSec: number):
   });
 }
 
-export async function generateVideoThumbnails(videoUrl: string, duration: number, count = 7): Promise<string[]> {
+export async function generateVideoThumbnails(videoUrl: string, duration: number, count = 6): Promise<string[]> {
   return new Promise((resolve) => {
     const video = document.createElement('video');
     video.src = videoUrl;
     video.muted = true;
     video.playsInline = true;
+    video.preload = 'metadata';
     video.crossOrigin = 'anonymous';
 
     const thumbs: string[] = [];
     const canvas = document.createElement('canvas');
-    canvas.width = 112;
-    canvas.height = 64;
-    const ctx = canvas.getContext('2d');
+    canvas.width = 84;
+    canvas.height = 56;
+    const ctx = canvas.getContext('2d', { alpha: false });
 
     let index = 0;
     const safeDuration = Math.max(0.2, duration);
+    let settled = false;
+
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      video.onloadeddata = null;
+      video.onseeked = null;
+      video.onerror = null;
+      video.removeAttribute('src');
+      video.load();
+      resolve(thumbs);
+    };
 
     const captureNext = () => {
+      if (settled) return;
       if (index >= count) {
-        video.src = '';
-        resolve(thumbs);
+        finish();
         return;
       }
       const targetTime = Math.min(safeDuration - 0.05, (index / Math.max(1, count - 1)) * (safeDuration * 0.92));
@@ -600,18 +613,17 @@ export async function generateVideoThumbnails(videoUrl: string, duration: number
       if (ctx) {
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
         try {
-          thumbs.push(canvas.toDataURL('image/jpeg', 0.6));
+          thumbs.push(canvas.toDataURL('image/jpeg', 0.5));
         } catch {
           // ignore
         }
       }
       index++;
-      captureNext();
+      // Yield to main UI thread between thumbnail captures so timeline stays responsive
+      requestAnimationFrame(() => captureNext());
     };
-    video.onerror = () => resolve(thumbs);
-    setTimeout(() => {
-      if (thumbs.length === 0) resolve(thumbs);
-    }, 5000);
+    video.onerror = finish;
+    setTimeout(finish, 4500);
   });
 }
 

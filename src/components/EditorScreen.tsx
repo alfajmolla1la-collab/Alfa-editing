@@ -2,41 +2,59 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Blend,
+  Captions,
   ChevronLeft,
   ChevronRight,
   ChevronsDown,
   ChevronsUp,
+  ClipboardPaste,
   CloudUpload,
+  Copy,
+  Crop,
   Crosshair,
   Diamond,
   Download,
+  Film,
+  Gauge,
+  ImagePlus,
   Keyboard,
   Layers,
+  LayoutGrid,
   Maximize2,
   Minimize2,
   Move,
+  Music,
+  Palette,
   Pause,
   Play,
   Redo2,
   RotateCw,
+  Scissors,
   Shapes,
   ShoppingBag,
+  Sliders,
   SlidersHorizontal,
   Smartphone,
   Sparkles,
+  Sticker,
   Sun,
+  Trash2,
+  Type,
   Undo2,
   UserCheck,
+  Volume2,
   Wand2,
   X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
 import { DEFAULT_LASER_CONFIG, LaserPresetDef } from '../data/laserPresets';
-import { createBaseClip } from '../data/presets';
+import { createBaseClip, ensureStudioTracks } from '../data/presets';
 import { StudioEffectPreset } from '../data/effectsCatalog';
 import {
   AspectRatio,
+  ClipAnimationDirection,
+  ClipAnimationPresetId,
   ColorGrade,
   CropTransformConfig,
   CustomLut,
@@ -85,6 +103,19 @@ function cloneProject(p: Project): Project {
   return JSON.parse(JSON.stringify(p)) as Project;
 }
 
+const CAPCUT_PRIMARY_TOOLS: Array<{ id: ToolId; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: 'media', label: 'Media', icon: Film },
+  { id: 'audio', label: 'Audio', icon: Music },
+  { id: 'text', label: 'Text', icon: Type },
+  { id: 'stickers', label: 'Stickers', icon: Sticker },
+  { id: 'pip', label: 'Overlay', icon: ImagePlus },
+  { id: 'effects', label: 'Effects', icon: Wand2 },
+  { id: 'filters', label: 'Filters', icon: Palette },
+  { id: 'adjust', label: 'Adjust', icon: Sliders },
+  { id: 'canvas', label: 'Canvas', icon: Crop },
+  { id: 'captions', label: 'Captions', icon: Captions },
+];
+
 export const EditorScreen: React.FC<EditorScreenProps> = ({
   initialProject,
   initialTool = null,
@@ -92,7 +123,10 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
   onBackHome,
   onOpenStore,
 }) => {
-  const [project, setProject] = useState<Project>(initialProject);
+  const [project, setProject] = useState<Project>(() => ({
+    ...initialProject,
+    tracks: ensureStudioTracks(initialProject.tracks),
+  }));
   const [past, setPast] = useState<Project[]>([]);
   const [future, setFuture] = useState<Project[]>([]);
 
@@ -119,12 +153,15 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
     initialProject.platformPreset === 'reels' || initialProject.platformPreset === 'shorts'
   );
   const [showToolbarModal, setShowToolbarModal] = useState(false);
+  const [showMoreToolsSheet, setShowMoreToolsSheet] = useState(false);
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
+  const [clipToConfirmDelete, setClipToConfirmDelete] = useState<TimelineClip | null>(null);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [animationTab, setAnimationTab] = useState<AnimationSlotTab>('in');
   const [justSplitClipId, setJustSplitClipId] = useState<string | null>(null);
   const [copiedFxBundle, setCopiedFxBundle] = useState<Partial<TimelineClip> | null>(null);
+  const [copiedClip, setCopiedClip] = useState<TimelineClip | null>(null);
   const [visibleToolIds, setVisibleToolIds] = useState<ToolId[]>(() => {
     try {
       const raw = localStorage.getItem(TOOLBAR_STORAGE_KEY);
@@ -148,7 +185,10 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
 
   // Sync external updates (e.g. applying a Store template or adding Store audio to active project)
   useEffect(() => {
-    setProject(initialProject);
+    setProject({
+      ...initialProject,
+      tracks: ensureStudioTracks(initialProject.tracks),
+    });
     setHasUnsavedChanges(false);
   }, [initialProject]);
 
@@ -161,24 +201,29 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
     return () => clearTimeout(timer);
   }, [project, onSaveProject]);
 
-  // Playback animation loop
+  // Playback animation loop paced to project FPS (30/60 FPS) for smooth A/V sync & 6GB RAM battery efficiency
   useEffect(() => {
     if (!isPlaying) return;
     let rafId = 0;
     let lastTs = performance.now();
 
     const tick = (now: number) => {
-      const dt = (now - lastTs) / 1000;
-      lastTs = now;
-      setCurrentTime((prev) => {
-        const next = prev + dt;
-        const maxDur = getProjectDuration(projectRef.current);
-        if (next >= maxDur) {
-          setIsPlaying(false);
-          return 0;
-        }
-        return next;
-      });
+      const targetFps = Math.max(24, Math.min(60, projectRef.current.fps || 30));
+      const minFrameMs = 1000 / targetFps;
+      const elapsedMs = now - lastTs;
+      if (elapsedMs >= minFrameMs * 0.85) {
+        const dt = elapsedMs / 1000;
+        lastTs = now;
+        setCurrentTime((prev) => {
+          const next = prev + dt;
+          const maxDur = getProjectDuration(projectRef.current);
+          if (next >= maxDur) {
+            setIsPlaying(false);
+            return 0;
+          }
+          return next;
+        });
+      }
       rafId = requestAnimationFrame(tick);
     };
 
@@ -339,7 +384,11 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
           const newStart = Math.max(0, c.startTime + shift);
           const newDur = Math.max(0.25, c.duration - shift);
           const newIn =
-            c.type === 'image' || c.type === 'text' || c.type === 'sticker' || c.type === 'effect'
+            c.type === 'image' ||
+            c.type === 'text' ||
+            c.type === 'sticker' ||
+            c.type === 'effect' ||
+            c.type === 'animation'
               ? c.inPoint
               : Math.max(0, Math.min(c.outPoint - 0.2, c.inPoint + shift * c.speed));
           return { ...c, startTime: newStart, duration: newDur, inPoint: newIn };
@@ -460,16 +509,70 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
     });
   };
 
-  const handleDeleteClip = useCallback(
+  const handleDeleteClipImmediate = useCallback(
     (clipId: string) => {
+      const target = projectRef.current.clips.find((c) => c.id === clipId);
       commitChange((prev) => ({
         ...prev,
         clips: prev.clips.filter((c) => c.id !== clipId),
       }));
       if (selectedClipId === clipId) setSelectedClipId(null);
+      if (target) {
+        showToast(`Deleted "${target.name}" · Ctrl+Z or Undo to restore`, 3000);
+      }
     },
     [commitChange, selectedClipId]
   );
+
+  const handleDeleteClip = useCallback(
+    (clipId: string) => {
+      const target = projectRef.current.clips.find((c) => c.id === clipId);
+      if (!target) return;
+      setClipToConfirmDelete(target);
+    },
+    []
+  );
+
+  const handleCopyClip = useCallback((clipId: string) => {
+    const target = projectRef.current.clips.find((c) => c.id === clipId);
+    if (!target) return;
+    setCopiedClip(JSON.parse(JSON.stringify(target)) as TimelineClip);
+    showToast(`Copied "${target.name}" — tap Paste at playhead`);
+  }, []);
+
+  const handlePasteClip = useCallback(() => {
+    if (!copiedClip) return;
+    commitChange((prev) => {
+      const targetTrack =
+        prev.tracks.find((t) => t.id === copiedClip.trackId) ??
+        prev.tracks.find((t) =>
+          copiedClip.type === 'video'
+            ? t.kind === 'video'
+            : copiedClip.type === 'audio'
+            ? t.kind === 'audio'
+            : copiedClip.type === 'text'
+            ? t.kind === 'text'
+            : copiedClip.type === 'sticker'
+            ? t.kind === 'sticker'
+            : copiedClip.type === 'animation'
+            ? t.kind === 'animation'
+            : copiedClip.type === 'effect'
+            ? t.kind === 'effect'
+            : t.kind === 'overlay'
+        ) ??
+        prev.tracks[0];
+      if (!targetTrack) return prev;
+      const cloned: TimelineClip = {
+        ...(JSON.parse(JSON.stringify(copiedClip)) as TimelineClip),
+        id: uid('clip'),
+        trackId: targetTrack.id,
+        startTime: Number(currentTime.toFixed(2)),
+      };
+      setSelectedClipId(cloned.id);
+      return { ...prev, clips: [...prev.clips, cloned] };
+    });
+    showToast('Pasted clip at playhead');
+  }, [commitChange, copiedClip, currentTime]);
 
   const handleMergeNextClip = (clipId: string) => {
     const clip = project.clips.find((c) => c.id === clipId);
@@ -572,11 +675,15 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
     commitChange((prev) => {
       const sameCount = prev.tracks.filter((t) => t.kind === kind).length + 1;
       const labelMap: Record<TrackKind, string> = {
-        video: `Video ${sameCount}`,
+        video: `Main Video ${sameCount}`,
+        overlay: `Overlay / PIP ${sameCount}`,
         effect: `Effects ${sameCount}`,
-        overlay: `Overlay ${sameCount}`,
+        filter: `Filters ${sameCount}`,
         text: `Text ${sameCount}`,
+        sticker: `Stickers ${sameCount}`,
         audio: `Audio ${sameCount}`,
+        music: `Music ${sameCount}`,
+        animation: `Animation ${sameCount}`,
       };
       return {
         ...prev,
@@ -595,6 +702,25 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
       };
     });
   };
+
+  const handleDeleteTrack = useCallback(
+    (trackId: string) => {
+      commitChange((prev) => {
+        const target = prev.tracks.find((t) => t.id === trackId);
+        if (!target) return prev;
+        if (target.kind === 'video' && prev.tracks.filter((t) => t.kind === 'video').length <= 1) {
+          return prev;
+        }
+        return {
+          ...prev,
+          tracks: prev.tracks.filter((t) => t.id !== trackId),
+          clips: prev.clips.filter((c) => c.trackId !== trackId),
+        };
+      });
+      showToast('Track deleted · Undo to restore');
+    },
+    [commitChange]
+  );
 
   const handleReorderTrack = useCallback(
     (trackId: string, dir: 'up' | 'down') => {
@@ -820,10 +946,22 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
 
   const handleAddStickerClip = (stickerId: string, emoji?: string) => {
     commitChange((prev) => {
-      const overlayTrackId = prev.tracks.find((t) => t.kind === 'overlay')?.id || 'track-overlay';
+      let tracks = prev.tracks;
+      let stickerTrack = tracks.find((t) => t.kind === 'sticker');
+      if (!stickerTrack) {
+        stickerTrack = {
+          id: 'track-sticker',
+          kind: 'sticker',
+          label: 'Stickers',
+          muted: false,
+          locked: false,
+          hidden: false,
+        };
+        tracks = [...tracks, stickerTrack];
+      }
       const clip = createBaseClip({
         id: uid('clip'),
-        trackId: overlayTrackId,
+        trackId: stickerTrack.id,
         type: 'sticker',
         name: emoji ? `Emoji ${emoji}` : stickerId,
         stickerId,
@@ -833,7 +971,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
         sourceDuration: 3.5,
       });
       setSelectedClipId(clip.id);
-      return { ...prev, clips: [...prev.clips, clip] };
+      return { ...prev, tracks, clips: [...prev.clips, clip] };
     });
   };
 
@@ -902,11 +1040,23 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
     duration: number
   ) => {
     commitChange((prev) => {
-      const overlayTrackId = prev.tracks.find((t) => t.kind === 'overlay')?.id || 'track-overlay';
+      let tracks = prev.tracks;
+      let stickerTrack = tracks.find((t) => t.kind === 'sticker');
+      if (!stickerTrack) {
+        stickerTrack = {
+          id: 'track-sticker',
+          kind: 'sticker',
+          label: 'Stickers',
+          muted: false,
+          locked: false,
+          hidden: false,
+        };
+        tracks = [...tracks, stickerTrack];
+      }
       const firstPt = points[0];
       const clip = createBaseClip({
         id: uid('clip'),
-        trackId: overlayTrackId,
+        trackId: stickerTrack.id,
         type: 'sticker',
         name: emoji ? `Track ${emoji}` : `Track ${stickerId}`,
         stickerId,
@@ -935,7 +1085,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
         })),
       });
       setSelectedClipId(clip.id);
-      return { ...prev, clips: [...prev.clips, clip] };
+      return { ...prev, tracks, clips: [...prev.clips, clip] };
     });
   };
 
@@ -999,26 +1149,26 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
     const newId = uid('flt_layer');
     commitChange((prev) => {
       let tracks = prev.tracks;
-      let effectTrack = tracks.find((t) => t.kind === 'effect');
-      if (!effectTrack) {
-        effectTrack = {
-          id: 'track-effect',
-          kind: 'effect',
-          label: 'Effects FX',
+      let filterTrack = tracks.find((t) => t.kind === 'filter');
+      if (!filterTrack) {
+        filterTrack = {
+          id: 'track-filter',
+          kind: 'filter',
+          label: 'Filters',
           muted: false,
           locked: false,
           hidden: false,
         };
-        const overlayIdx = tracks.findIndex((t) => t.kind === 'overlay');
-        if (overlayIdx >= 0) {
-          tracks = [...tracks.slice(0, overlayIdx), effectTrack, ...tracks.slice(overlayIdx)];
+        const effectIdx = tracks.findIndex((t) => t.kind === 'effect');
+        if (effectIdx >= 0) {
+          tracks = [...tracks.slice(0, effectIdx + 1), filterTrack, ...tracks.slice(effectIdx + 1)];
         } else {
-          tracks = [effectTrack, ...tracks];
+          tracks = [...tracks, filterTrack];
         }
       }
       const clip = createBaseClip({
         id: newId,
-        trackId: effectTrack.id,
+        trackId: filterTrack.id,
         type: 'effect',
         name: `Filter · ${name}`,
         startTime: Number(currentTime.toFixed(2)),
@@ -1046,6 +1196,55 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
     });
     return newId;
   };
+
+  const handleAddAnimationLayerClip = (
+    presetId: ClipAnimationPresetId,
+    speed: number,
+    intensity: number,
+    direction: ClipAnimationDirection
+  ) => {
+    commitChange((prev) => {
+      let tracks = prev.tracks;
+      let animTrack = tracks.find((t) => t.kind === 'animation');
+      if (!animTrack) {
+        animTrack = {
+          id: 'track-animation',
+          kind: 'animation',
+          label: 'Animation',
+          muted: false,
+          locked: false,
+          hidden: false,
+        };
+        tracks = [...tracks, animTrack];
+      }
+      const clip = createBaseClip({
+        id: uid('anim_layer'),
+        trackId: animTrack.id,
+        type: 'animation',
+        name: `Anim · ${presetId}`,
+        startTime: Number(currentTime.toFixed(2)),
+        duration: 2.5,
+        sourceDuration: 2.5,
+        animationLayerPreset: presetId,
+        animationLayerSpeed: speed,
+        animationLayerIntensity: intensity,
+        animationLayerDirection: direction,
+      });
+      setSelectedClipId(clip.id);
+      return { ...prev, tracks, clips: [...prev.clips, clip] };
+    });
+    showToast('Animation added as timeline layer');
+  };
+
+  const handleAddAssetToProject = useCallback(
+    (asset: MediaAsset) => {
+      commitChange((prev) => ({
+        ...prev,
+        assets: { ...prev.assets, [asset.id]: asset },
+      }));
+    },
+    [commitChange]
+  );
 
   const handleAddLaserLayerClip = (preset: LaserPresetDef): string => {
     const newId = uid('laser_fx');
@@ -1178,8 +1377,11 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
   const handleAddBuiltInMusic = async (musicId: string) => {
     const asset = await generateBuiltInMusicAsset(musicId);
     commitChange((prev) => {
-      const audioTrackId = prev.tracks.find((t) => t.kind === 'audio')?.id || 'track-audio';
-      const clip = createClipFromAsset(asset, audioTrackId, currentTime);
+      const musicTrackId =
+        prev.tracks.find((t) => t.kind === 'music')?.id ||
+        prev.tracks.find((t) => t.kind === 'audio')?.id ||
+        'track-music';
+      const clip = createClipFromAsset(asset, musicTrackId, currentTime);
       clip.volume = 0.8;
       clip.fadeIn = 0.5;
       clip.fadeOut = 0.8;
@@ -1623,9 +1825,9 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
         }}
       />
 
-      {/* Top Editor Header */}
-      <header className="h-14 shrink-0 px-2 sm:px-4 border-b border-zinc-800/80 bg-[#0E0F14] flex items-center justify-between gap-1.5 sm:gap-2 overflow-hidden">
-        <div className="flex items-center gap-1 min-w-0 shrink-0">
+      {/* Top CapCut-Style Obsidian Header */}
+      <header className="h-14 shrink-0 px-2.5 sm:px-4 border-b border-zinc-800/80 bg-[#0A0B0F] flex items-center justify-between gap-1.5 sm:gap-2 overflow-hidden">
+        <div className="flex items-center gap-1.5 min-w-0 shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -1638,11 +1840,16 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
               }
             }}
             aria-label="Exit to Home"
-            className="min-h-[38px] px-2 sm:px-2.5 rounded-xl bg-[#161822] hover:bg-zinc-800 border border-zinc-800 text-zinc-200 text-xs font-medium flex items-center gap-1 shrink-0 cursor-pointer"
+            className="min-h-[36px] min-w-[36px] px-2 rounded-lg bg-[#14161D] hover:bg-zinc-800 border border-zinc-800/90 text-zinc-200 text-xs font-medium flex items-center justify-center gap-1 shrink-0 cursor-pointer"
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Exit</span>
+            <ArrowLeft className="w-4 h-4" />
           </button>
+
+          <img
+            src="/assets/aistudio/file_000000006ee882088149a0db7aa7d7e2_3b0ccf7e.png"
+            alt="ALFA"
+            className="w-6 h-6 rounded-md object-cover shrink-0 hidden sm:block"
+          />
 
           <input
             type="text"
@@ -1651,18 +1858,18 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
               setHasUnsavedChanges(true);
               setProject((p) => ({ ...p, name: e.target.value }));
             }}
-            className="bg-transparent font-display font-semibold text-xs sm:text-sm text-white truncate max-w-[78px] sm:max-w-[190px] px-1.5 py-1 rounded-lg hover:bg-zinc-800/60 focus:bg-zinc-900 focus:outline-none"
+            className="bg-transparent font-display font-semibold text-xs sm:text-sm text-white truncate max-w-[92px] sm:max-w-[180px] px-1.5 py-1 rounded-lg hover:bg-zinc-800/60 focus:bg-zinc-900 focus:outline-none"
           />
         </div>
 
-        {/* Scrollable Center Undo/Redo + Aspect + Studio Utilities */}
+        {/* Center Undo/Redo + Aspect + Studio Utilities */}
         <div className="flex-1 min-w-0 flex items-center justify-start sm:justify-center gap-1 overflow-x-auto no-scrollbar">
           <button
             type="button"
             disabled={past.length === 0}
             onClick={handleUndo}
             title="Undo (Ctrl+Z)"
-            className="min-h-[36px] min-w-[34px] rounded-lg hover:bg-zinc-800 disabled:opacity-35 text-zinc-300 flex items-center justify-center shrink-0 cursor-pointer"
+            className="min-h-[34px] min-w-[34px] rounded-lg hover:bg-zinc-800 disabled:opacity-35 text-zinc-200 flex items-center justify-center shrink-0 cursor-pointer"
           >
             <Undo2 className="w-4 h-4" />
           </button>
@@ -1671,23 +1878,26 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
             disabled={future.length === 0}
             onClick={handleRedo}
             title="Redo (Ctrl+Shift+Z)"
-            className="min-h-[36px] min-w-[34px] rounded-lg hover:bg-zinc-800 disabled:opacity-35 text-zinc-300 flex items-center justify-center shrink-0 cursor-pointer"
+            className="min-h-[34px] min-w-[34px] rounded-lg hover:bg-zinc-800 disabled:opacity-35 text-zinc-200 flex items-center justify-center shrink-0 cursor-pointer"
           >
             <Redo2 className="w-4 h-4" />
           </button>
 
           <select
             value={project.aspectRatio}
-            onChange={(e) =>
-              commitChange((p) => ({ ...p, aspectRatio: e.target.value as AspectRatio }))
-            }
+            onChange={(e) => {
+              const ar = e.target.value as AspectRatio;
+              commitChange((p) => ({ ...p, aspectRatio: ar }));
+              if (ar === 'custom') setActiveTool('canvas');
+            }}
             aria-label="Aspect Ratio"
-            className="h-8 rounded-lg bg-[#161822] border border-zinc-800 px-2 text-xs font-mono-tabular text-zinc-200 shrink-0 cursor-pointer"
+            className="h-8 rounded-lg bg-[#14161D] border border-zinc-800 px-2 text-xs font-mono-tabular text-zinc-100 shrink-0 cursor-pointer"
           >
             <option value="9:16">9:16</option>
             <option value="16:9">16:9</option>
             <option value="1:1">1:1</option>
             <option value="4:5">4:5</option>
+            <option value="custom">Custom</option>
           </select>
 
           <button
@@ -1696,8 +1906,8 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
             title="Toggle Reels/Shorts Safe Zones"
             className={`min-h-[34px] px-2 rounded-lg border text-xs hidden sm:flex items-center gap-1 shrink-0 cursor-pointer ${
               showSafeZones
-                ? 'bg-purple-600/20 border-purple-500 text-purple-200'
-                : 'bg-[#161822] border-zinc-800 text-zinc-400 hover:text-white'
+                ? 'bg-cyan-500/20 border-cyan-500 text-cyan-200'
+                : 'bg-[#14161D] border-zinc-800 text-zinc-400 hover:text-white'
             }`}
           >
             <Smartphone className="w-3.5 h-3.5" />
@@ -1710,9 +1920,9 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
               onOpenStore();
             }}
             title="Templates, Music & SFX Store"
-            className="min-h-[34px] px-2.5 rounded-lg bg-[#161822] hover:bg-purple-600/25 border border-purple-500/40 text-purple-200 text-xs font-semibold flex items-center gap-1 shrink-0 cursor-pointer"
+            className="min-h-[34px] px-2.5 rounded-lg bg-[#14161D] hover:bg-zinc-800 border border-zinc-800 text-zinc-200 text-xs font-medium flex items-center gap-1 shrink-0 cursor-pointer"
           >
-            <ShoppingBag className="w-3.5 h-3.5 text-purple-400" />
+            <ShoppingBag className="w-3.5 h-3.5 text-cyan-400" />
             <span className="hidden md:inline">Store</span>
           </button>
 
@@ -1720,7 +1930,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
             type="button"
             onClick={handleCloudSync}
             title="Cloud Backup Snapshot"
-            className="min-h-[34px] min-w-[34px] rounded-lg hover:bg-zinc-800 text-blue-400 hidden sm:flex items-center justify-center shrink-0 cursor-pointer"
+            className="min-h-[34px] min-w-[34px] rounded-lg hover:bg-zinc-800 text-zinc-300 hidden sm:flex items-center justify-center shrink-0 cursor-pointer"
           >
             <CloudUpload className="w-4 h-4" />
           </button>
@@ -1744,16 +1954,16 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
           </button>
         </div>
 
-        {/* Pinned Thumb-Friendly Export CTA */}
+        {/* CapCut Crisp White Export CTA */}
         <button
           type="button"
           onClick={() => {
             setIsPlaying(false);
             setShowExport(true);
           }}
-          className="min-h-[42px] min-w-[96px] sm:min-w-[116px] px-4 sm:px-5 rounded-xl bg-gradient-to-r from-purple-600 to-blue-600 hover:brightness-110 active:scale-[0.98] text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 shadow-[0_0_18px_rgba(139,92,246,0.45)] cursor-pointer transition-transform"
+          className="min-h-[38px] min-w-[88px] sm:min-w-[106px] px-3.5 sm:px-4 rounded-xl bg-white hover:bg-zinc-100 active:scale-[0.98] text-zinc-950 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 shadow-[0_4px_18px_rgba(255,255,255,0.16)] cursor-pointer transition-transform"
         >
-          <Download className="w-4 h-4" />
+          <Download className="w-3.5 h-3.5" />
           <span>Export</span>
         </button>
       </header>
@@ -1890,10 +2100,27 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
 
           {/* Transport, Frame-by-Frame & View Mode Switcher */}
           <div className="h-11 shrink-0 px-2 sm:px-4 bg-[#0E0F14] border-t border-zinc-800/80 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
-            <div className="font-mono-tabular text-[11px] sm:text-xs text-zinc-300 whitespace-nowrap shrink-0">
-              <span className="text-white font-semibold">{formatTimecode(currentTime)}</span>
-              <span className="text-zinc-600 mx-1">/</span>
-              <span className="text-zinc-400">{formatTimecode(totalDuration)}</span>
+            <div className="flex items-center gap-2 shrink-0">
+              <div className="font-mono-tabular text-[11px] sm:text-xs text-zinc-300 whitespace-nowrap">
+                <span className="text-white font-semibold">{formatTimecode(currentTime, project.fps)}</span>
+                <span className="text-zinc-600 mx-1">/</span>
+                <span className="text-zinc-400">{formatTimecode(totalDuration, project.fps)}</span>
+              </div>
+
+              <button
+                type="button"
+                title="Switch timeline & preview frame rate between 30 FPS and 60 FPS"
+                onClick={() =>
+                  commitChange((p) => ({ ...p, fps: p.fps === 60 ? 30 : 60 }))
+                }
+                className={`px-1.5 py-0.5 rounded-md border font-mono-tabular text-[10px] font-semibold cursor-pointer ${
+                  project.fps === 60
+                    ? 'bg-purple-600/25 border-purple-500 text-purple-200'
+                    : 'bg-[#161822] border-zinc-800 text-zinc-400 hover:text-white'
+                }`}
+              >
+                {project.fps} FPS
+              </button>
             </div>
 
             <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
@@ -1913,7 +2140,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                 type="button"
                 aria-label={isPlaying ? 'Pause' : 'Play'}
                 onClick={() => setIsPlaying((v) => !v)}
-                className="min-h-[34px] min-w-[44px] rounded-xl bg-gradient-to-r from-purple-600 to-blue-600 hover:brightness-110 text-white flex items-center justify-center shadow-[0_0_12px_rgba(139,92,246,0.4)] cursor-pointer"
+                className="min-h-[34px] min-w-[44px] rounded-xl bg-white hover:bg-zinc-100 text-zinc-950 flex items-center justify-center shadow-[0_2px_12px_rgba(255,255,255,0.2)] cursor-pointer"
               >
                 {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
               </button>
@@ -1933,13 +2160,13 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
 
             {/* Large Preview vs Timeline Editing Mode Switch + Full Screen */}
             <div className="flex items-center gap-1.5 shrink-0">
-              <div className="flex items-center p-0.5 rounded-lg bg-[#161822] border border-zinc-800">
+              <div className="flex items-center p-0.5 rounded-lg bg-[#14161D] border border-zinc-800">
                 <button
                   type="button"
                   onClick={() => setPreviewScaleRatio(0.72)}
                   className={`px-2 py-1 rounded-md text-[10px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
                     isLargePreviewMode
-                      ? 'bg-gradient-to-r from-purple-600 to-blue-600 text-white shadow-sm'
+                      ? 'bg-cyan-500 text-zinc-950 font-bold shadow-sm'
                       : 'text-zinc-400 hover:text-white'
                   }`}
                 >
@@ -1950,7 +2177,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                   onClick={() => setPreviewScaleRatio(0.42)}
                   className={`px-2 py-1 rounded-md text-[10px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
                     !isLargePreviewMode
-                      ? 'bg-gradient-to-r from-purple-600 to-blue-600 text-white shadow-sm'
+                      ? 'bg-cyan-500 text-zinc-950 font-bold shadow-sm'
                       : 'text-zinc-400 hover:text-white'
                   }`}
                 >
@@ -1969,198 +2196,249 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
             </div>
           </div>
 
-          {/* Contextual CapCut Selected Clip Action Bar */}
-          {selectedClip && (selectedClip.type === 'video' || selectedClip.type === 'image') && (
-            <div className="h-10 shrink-0 px-2.5 sm:px-4 bg-[#0B0C11] border-t border-zinc-800/70 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          {/* CapCut Selected-Clip Action Strip: Split | Speed | Animation | Volume | Crop | Mask | Blend | Keyframe | Delete */}
+          {selectedClip && (
+            <div className="h-11 shrink-0 px-2.5 sm:px-4 bg-[#0A0B0F] border-t border-zinc-800/70 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              <button
+                type="button"
+                onClick={() => handleSplitClip(selectedClip.id)}
+                className="min-h-[32px] px-2.5 rounded-lg bg-[#14161D] hover:bg-zinc-800 border border-zinc-800 text-[11px] font-semibold text-zinc-100 flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Scissors className="w-3.5 h-3.5 text-cyan-400" />
+                <span>Split</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTool('speed')}
+                className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
+                  activeTool === 'speed'
+                    ? 'bg-cyan-500/20 border-cyan-400 text-white'
+                    : 'bg-[#14161D] hover:bg-zinc-800 border-zinc-800 text-zinc-200'
+                }`}
+              >
+                <Gauge className="w-3.5 h-3.5 text-cyan-400" />
+                <span>Speed</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => {
                   setJustSplitClipId(null);
                   setActiveTool('animation');
                 }}
-                className={`min-h-[28px] px-2.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
                   activeTool === 'animation'
-                    ? 'bg-gradient-to-r from-purple-600 to-blue-600 text-white'
+                    ? 'bg-cyan-500 text-zinc-950 border-transparent'
                     : justSplitClipId === selectedClip.id
-                    ? 'bg-purple-600/35 border border-purple-400 text-purple-100 animate-pulse'
-                    : 'bg-[#161822] hover:bg-zinc-800 border border-zinc-800 text-zinc-200'
+                    ? 'bg-cyan-500/25 border-cyan-400 text-cyan-100'
+                    : 'bg-[#14161D] hover:bg-zinc-800 border-zinc-800 text-zinc-200'
                 }`}
               >
-                <Play className="w-3 h-3" />
+                <Play className="w-3.5 h-3.5 text-emerald-400" />
                 <span>Animation</span>
               </button>
-              {(
-                [
-                  { tab: 'in', label: 'In Animation' },
-                  { tab: 'out', label: 'Out Animation' },
-                  { tab: 'combo', label: 'Combo Animation' },
-                  { tab: 'custom', label: 'Custom Animation' },
-                ] as const
-              ).map((item) => (
-                <button
-                  key={item.tab}
-                  type="button"
-                  onClick={() => {
-                    setJustSplitClipId(null);
-                    setAnimationTab(item.tab);
-                    setActiveTool('animation');
-                  }}
-                  className={`min-h-[28px] px-2.5 rounded-lg border text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer ${
-                    activeTool === 'animation' && animationTab === item.tab
-                      ? 'bg-purple-500/25 border-purple-500 text-white'
-                      : 'bg-[#161822] hover:bg-zinc-800 border-zinc-800 text-zinc-300'
-                  }`}
-                >
-                  {item.label}
-                </button>
-              ))}
+
               <button
                 type="button"
-                onClick={() => setActiveTool('keyframes')}
-                className={`min-h-[28px] px-2.5 rounded-lg border text-[11px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeTool === 'keyframes'
-                    ? 'bg-amber-500/20 border-amber-500 text-amber-200'
-                    : 'bg-[#161822] hover:bg-zinc-800 border-zinc-800 text-zinc-300'
+                onClick={() => setActiveTool('volume')}
+                className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
+                  activeTool === 'volume'
+                    ? 'bg-cyan-500/20 border-cyan-400 text-white'
+                    : 'bg-[#14161D] hover:bg-zinc-800 border-zinc-800 text-zinc-200'
                 }`}
               >
-                <Diamond className="w-3 h-3 text-amber-400" />
-                <span>Keyframe Animation</span>
+                <Volume2 className="w-3.5 h-3.5 text-indigo-400" />
+                <span>Volume</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setActiveTool('transitions')}
-                className={`min-h-[28px] px-2.5 rounded-lg border text-[11px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeTool === 'transitions'
-                    ? 'bg-blue-500/20 border-blue-500 text-blue-200'
-                    : 'bg-[#161822] hover:bg-zinc-800 border-zinc-800 text-zinc-300'
-                }`}
-              >
-                <Layers className="w-3 h-3 text-blue-400" />
-                <span>Transition</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTool('effects')}
-                className="min-h-[28px] px-2.5 rounded-lg bg-[#161822] hover:bg-zinc-800 border border-zinc-800 text-[11px] font-medium text-zinc-200 flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Wand2 className="w-3 h-3 text-purple-400" />
-                <span>Effects</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTool('mask')}
-                className={`min-h-[28px] px-2.5 rounded-lg border text-[11px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeTool === 'mask'
-                    ? 'bg-purple-500/20 border-purple-500 text-purple-200'
-                    : 'bg-[#161822] hover:bg-zinc-800 border-zinc-800 text-zinc-300'
-                }`}
-              >
-                <Shapes className="w-3 h-3 text-purple-400" />
-                <span>Mask</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTool('blend')}
-                className={`min-h-[28px] px-2.5 rounded-lg border text-[11px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeTool === 'blend'
-                    ? 'bg-blue-500/20 border-blue-500 text-blue-200'
-                    : 'bg-[#161822] hover:bg-zinc-800 border-zinc-800 text-zinc-300'
-                }`}
-              >
-                <Blend className="w-3 h-3 text-blue-400" />
-                <span>Blend</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTool('enhance')}
-                className={`min-h-[28px] px-2.5 rounded-lg border text-[11px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeTool === 'enhance'
-                    ? 'bg-amber-500/20 border-amber-500 text-amber-200'
-                    : 'bg-[#161822] hover:bg-zinc-800 border-zinc-800 text-zinc-300'
-                }`}
-              >
-                <Sun className="w-3 h-3 text-amber-400" />
-                <span>Enhance</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTool('tracking')}
-                className={`min-h-[28px] px-2.5 rounded-lg border text-[11px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeTool === 'tracking'
-                    ? 'bg-cyan-500/20 border-cyan-500 text-cyan-200'
-                    : 'bg-[#161822] hover:bg-zinc-800 border-zinc-800 text-zinc-300'
-                }`}
-              >
-                <Crosshair className="w-3 h-3 text-cyan-400" />
-                <span>Tracking</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTool('cutout')}
-                className={`min-h-[28px] px-2.5 rounded-lg border text-[11px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeTool === 'cutout'
-                    ? 'bg-emerald-500/20 border-emerald-500 text-emerald-200'
-                    : 'bg-[#161822] hover:bg-zinc-800 border-zinc-800 text-zinc-300'
-                }`}
-              >
-                <UserCheck className="w-3 h-3 text-emerald-400" />
-                <span>Cutout</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTool('glow')}
-                className={`min-h-[28px] px-2.5 rounded-lg border text-[11px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeTool === 'glow'
-                    ? 'bg-purple-500/20 border-purple-500 text-purple-200'
-                    : 'bg-[#161822] hover:bg-zinc-800 border-zinc-800 text-zinc-300'
-                }`}
-              >
-                <Sparkles className="w-3 h-3 text-purple-400" />
-                <span>Glow</span>
-              </button>
+
               <button
                 type="button"
                 onClick={() => setActiveTool('crop')}
-                className={`min-h-[28px] px-2.5 rounded-lg border text-[11px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
                   activeTool === 'crop'
-                    ? 'bg-purple-500/25 border-purple-500 text-white'
-                    : 'bg-[#161822] hover:bg-zinc-800 border-zinc-800 text-zinc-300'
+                    ? 'bg-cyan-500/20 border-cyan-400 text-white'
+                    : 'bg-[#14161D] hover:bg-zinc-800 border-zinc-800 text-zinc-200'
                 }`}
               >
-                <Move className="w-3 h-3 text-purple-400" />
-                <span>Position</span>
+                <Crop className="w-3.5 h-3.5 text-purple-400" />
+                <span>Crop</span>
               </button>
-              <div className="flex items-center p-0.5 rounded-lg bg-[#161822] border border-zinc-800 shrink-0">
-                {(
-                  [
-                    { id: 'fit', label: 'Fit' },
-                    { id: 'fill', label: 'Fill' },
-                    { id: 'original', label: 'Original' },
-                  ] as const
-                ).map((fm) => {
-                  const isFitActive = (selectedClip.transform.fitMode ?? 'fit') === fm.id;
-                  return (
-                    <button
-                      key={fm.id}
-                      type="button"
-                      onClick={() =>
-                        handleUpdateClipTransform(
-                          selectedClip.id,
-                          { fitMode: fm.id, aspectCrop: 'free', scale: 1, scaleX: 1, scaleY: 1, x: 0, y: 0 },
-                          true
-                        )
-                      }
-                      className={`px-2 py-0.5 rounded text-[10px] font-semibold cursor-pointer ${
-                        isFitActive
-                          ? 'bg-gradient-to-r from-purple-600 to-blue-600 text-white'
-                          : 'text-zinc-400 hover:text-white'
-                      }`}
-                    >
-                      {fm.label}
-                    </button>
-                  );
-                })}
-              </div>
+
+              <button
+                type="button"
+                onClick={() => setActiveTool('mask')}
+                className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
+                  activeTool === 'mask'
+                    ? 'bg-cyan-500/20 border-cyan-400 text-white'
+                    : 'bg-[#14161D] hover:bg-zinc-800 border-zinc-800 text-zinc-200'
+                }`}
+              >
+                <Shapes className="w-3.5 h-3.5 text-purple-400" />
+                <span>Mask</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTool('blend')}
+                className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
+                  activeTool === 'blend'
+                    ? 'bg-cyan-500/20 border-cyan-400 text-white'
+                    : 'bg-[#14161D] hover:bg-zinc-800 border-zinc-800 text-zinc-200'
+                }`}
+              >
+                <Blend className="w-3.5 h-3.5 text-blue-400" />
+                <span>Blend</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTool('keyframes')}
+                className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
+                  activeTool === 'keyframes'
+                    ? 'bg-amber-500/25 border-amber-500 text-amber-200'
+                    : 'bg-[#14161D] hover:bg-zinc-800 border-zinc-800 text-zinc-200'
+                }`}
+              >
+                <Diamond className="w-3.5 h-3.5 text-amber-400" />
+                <span>Keyframe</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleDeleteClip(selectedClip.id)}
+                className="min-h-[32px] px-2.5 rounded-lg bg-rose-500/12 hover:bg-rose-500/20 border border-rose-500/35 text-[11px] font-semibold text-rose-200 flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5 text-rose-400" />
+                <span>Delete</span>
+              </button>
+
+              <div className="w-px h-5 bg-zinc-800 mx-0.5 shrink-0" />
+
+              <button
+                type="button"
+                onClick={() => handleDuplicateClip(selectedClip.id)}
+                className="min-h-[32px] px-2.5 rounded-lg bg-[#161822] hover:bg-zinc-800 border border-zinc-800 text-[11px] font-medium text-zinc-200 flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Copy className="w-3 h-3 text-zinc-400" />
+                <span>Duplicate</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleCopyClip(selectedClip.id)}
+                className="min-h-[32px] px-2.5 rounded-lg bg-[#161822] hover:bg-zinc-800 border border-zinc-800 text-[11px] font-medium text-zinc-200 flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Copy className="w-3 h-3 text-purple-400" />
+                <span>Copy</span>
+              </button>
+
+              {copiedClip && (
+                <button
+                  type="button"
+                  onClick={handlePasteClip}
+                  className="min-h-[32px] px-2.5 rounded-lg bg-purple-600/20 hover:bg-purple-600/35 border border-purple-500/45 text-[11px] font-semibold text-purple-200 flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <ClipboardPaste className="w-3 h-3" />
+                  <span>Paste</span>
+                </button>
+              )}
+
+              {(selectedClip.type === 'video' || selectedClip.type === 'image') && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTool('transitions')}
+                    className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
+                      activeTool === 'transitions'
+                        ? 'bg-blue-500/20 border-blue-500 text-blue-200'
+                        : 'bg-[#161822] hover:bg-zinc-800 border-zinc-800 text-zinc-300'
+                    }`}
+                  >
+                    <Layers className="w-3 h-3 text-blue-400" />
+                    <span>Transition</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTool('enhance')}
+                    className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
+                      activeTool === 'enhance'
+                        ? 'bg-amber-500/20 border-amber-500 text-amber-200'
+                        : 'bg-[#161822] hover:bg-zinc-800 border-zinc-800 text-zinc-300'
+                    }`}
+                  >
+                    <Sun className="w-3 h-3 text-amber-400" />
+                    <span>Enhance</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTool('tracking')}
+                    className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
+                      activeTool === 'tracking'
+                        ? 'bg-cyan-500/20 border-cyan-500 text-cyan-200'
+                        : 'bg-[#161822] hover:bg-zinc-800 border-zinc-800 text-zinc-300'
+                    }`}
+                  >
+                    <Crosshair className="w-3 h-3 text-cyan-400" />
+                    <span>Tracking</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTool('cutout')}
+                    className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
+                      activeTool === 'cutout'
+                        ? 'bg-emerald-500/20 border-emerald-500 text-emerald-200'
+                        : 'bg-[#161822] hover:bg-zinc-800 border-zinc-800 text-zinc-300'
+                    }`}
+                  >
+                    <UserCheck className="w-3 h-3 text-emerald-400" />
+                    <span>Cutout</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTool('glow')}
+                    className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
+                      activeTool === 'glow'
+                        ? 'bg-purple-500/20 border-purple-500 text-purple-200'
+                        : 'bg-[#161822] hover:bg-zinc-800 border-zinc-800 text-zinc-300'
+                    }`}
+                  >
+                    <Sparkles className="w-3 h-3 text-purple-400" />
+                    <span>Glow</span>
+                  </button>
+                  <div className="flex items-center p-0.5 rounded-lg bg-[#161822] border border-zinc-800 shrink-0">
+                    {(
+                      [
+                        { id: 'fit', label: 'Fit' },
+                        { id: 'fill', label: 'Fill' },
+                        { id: 'original', label: 'Original' },
+                      ] as const
+                    ).map((fm) => {
+                      const isFitActive = (selectedClip.transform.fitMode ?? 'fit') === fm.id;
+                      return (
+                        <button
+                          key={fm.id}
+                          type="button"
+                          onClick={() =>
+                            handleUpdateClipTransform(
+                              selectedClip.id,
+                              { fitMode: fm.id, aspectCrop: 'free', scale: 1, scaleX: 1, scaleY: 1, x: 0, y: 0 },
+                              true
+                            )
+                          }
+                          className={`px-2 py-0.5 rounded text-[10px] font-semibold cursor-pointer ${
+                            isFitActive
+                              ? 'bg-gradient-to-r from-purple-600 to-blue-600 text-white'
+                              : 'text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          {fm.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
             </div>
           )}
 
@@ -2213,11 +2491,13 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
               }))
             }
             onReorderTrack={handleReorderTrack}
+            onDeleteTrack={handleDeleteTrack}
             onAddTrack={handleAddTrack}
             onAddMediaClick={() => addMediaInputRef.current?.click()}
             onDropFiles={(files) => handleImportFiles(files, 'main')}
             justSplitClipId={justSplitClipId}
             hasCopiedEffects={Boolean(copiedFxBundle)}
+            hasCopiedClip={Boolean(copiedClip)}
             onOpenAnimation={(cid) => {
               setSelectedClipId(cid);
               setJustSplitClipId(null);
@@ -2225,6 +2505,8 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
             }}
             onCopyEffects={handleCopyEffects}
             onPasteEffects={handlePasteEffects}
+            onCopyClip={handleCopyClip}
+            onPasteClip={handlePasteClip}
             compact={isCompactTimeline}
           />
         </div>
@@ -2242,6 +2524,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
           onBeforeAfterChange={setBeforeAfterSplit}
           onSelectTool={setActiveTool}
           onSelectClip={setSelectedClipId}
+          onUpdateProject={commitChange}
           onUpdateClip={handleUpdateClip}
           onSeek={(t) => {
             setIsPlaying(false);
@@ -2252,12 +2535,14 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
           onAddTrackedText={handleAddTrackedText}
           onAddTrackedSticker={handleAddTrackedSticker}
           onAddLaserLayerClip={handleAddLaserLayerClip}
+          onAddAnimationLayerClip={handleAddAnimationLayerClip}
           onAddBuiltInMusic={handleAddBuiltInMusic}
           onAddAudioAsset={handleAddAudioAsset}
           onAddVideoAsset={handleAddVideoAsset}
           onInsertExistingAsset={handleInsertExistingAsset}
           onImportAudioFiles={(files) => handleImportFiles(files, 'audio')}
           onImportPipFiles={(files) => handleImportFiles(files, 'pip')}
+          onImportMediaFiles={(files) => handleImportFiles(files, 'main')}
           onAddVoiceRecording={handleAddVoiceRecording}
           onExtractAudio={handleExtractAudio}
           onFreezeFrame={handleFreezeFrame}
@@ -2272,30 +2557,48 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
         />
       </div>
 
-      {/* Bottom Scrollable Pro Tool Dock */}
-      <footer className="h-16 pb-safe shrink-0 bg-[#0E0F14] border-t border-zinc-800/90 flex items-center overflow-x-auto no-scrollbar px-2 gap-1">
-        {displayedTools.map((item) => {
+      {/* CapCut-Style Bottom Primary Toolbar: Media | Audio | Text | Stickers | Overlay | Effects | Filters | Adjust | Canvas | Captions + More */}
+      <footer className="h-16 pb-safe shrink-0 bg-[#0A0B0F] border-t border-zinc-800/90 flex items-center overflow-x-auto no-scrollbar px-2 gap-1">
+        {CAPCUT_PRIMARY_TOOLS.map((item) => {
           const Icon = item.icon;
           const isActive = activeTool === item.id;
           return (
             <button
               key={item.id}
               type="button"
-              onClick={() => setActiveTool(isActive ? null : item.id)}
-              className={`min-w-[66px] min-h-[48px] px-2 rounded-xl flex flex-col items-center justify-center gap-1 transition-all shrink-0 cursor-pointer ${
+              onClick={() => {
+                setShowMoreToolsSheet(false);
+                setActiveTool(isActive ? null : item.id);
+              }}
+              className={`min-w-[60px] min-h-[48px] px-2 rounded-xl flex flex-col items-center justify-center gap-1 transition-all shrink-0 cursor-pointer ${
                 isActive
-                  ? 'bg-gradient-to-br from-purple-600/30 to-blue-600/30 text-purple-300 border border-purple-500/40'
-                  : 'text-zinc-400 hover:text-white hover:bg-zinc-800/60'
+                  ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/45'
+                  : 'text-zinc-300 hover:text-white hover:bg-zinc-800/60'
               }`}
             >
               <Icon className="w-4 h-4" />
-              <span className="text-[10px] font-medium whitespace-nowrap">{item.label}</span>
+              <span className="text-[10px] font-semibold whitespace-nowrap">{item.label}</span>
             </button>
           );
         })}
+
+        <div className="w-px h-7 bg-zinc-800 mx-0.5 shrink-0" />
+
+        <button
+          type="button"
+          onClick={() => setShowMoreToolsSheet((v) => !v)}
+          className={`min-w-[60px] min-h-[48px] px-2 rounded-xl flex flex-col items-center justify-center gap-1 transition-all shrink-0 cursor-pointer ${
+            showMoreToolsSheet
+              ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/45'
+              : 'text-zinc-400 hover:text-white hover:bg-zinc-800/60'
+          }`}
+        >
+          <LayoutGrid className="w-4 h-4" />
+          <span className="text-[10px] font-medium whitespace-nowrap">More</span>
+        </button>
       </footer>
 
-      {/* CapCut-Style Effects & Filters Studio */}
+      {/* CapCut/InShot Effects & Filters Studio */}
       {(activeTool === 'effects' || activeTool === 'filters') && (
         <EffectsFiltersStudio
           initialTab={activeTool}
@@ -2314,6 +2617,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
           onUpdateClip={handleUpdateClip}
           onAddEffectLayerClip={handleAddEffectLayerClip}
           onAddFilterLayerClip={handleAddFilterLayerClip}
+          onAddAssetToProject={handleAddAssetToProject}
           onDuplicateClip={handleDuplicateClip}
           onDeleteClip={handleDeleteClip}
           onAddCustomLut={handleAddCustomLut}
@@ -2408,6 +2712,86 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
           </div>
         </div>
       )}
+      {/* More Studio Tools Bottom Drawer */}
+      {showMoreToolsSheet && (
+        <div className="fixed inset-x-0 bottom-16 z-40 px-3 pb-2 pointer-events-none">
+          <div className="max-w-2xl mx-auto rounded-2xl bg-[#10121A]/98 backdrop-blur-md border border-zinc-800 p-3 shadow-2xl pointer-events-auto">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs font-semibold text-white">All Pro Studio Tools</span>
+              <button
+                type="button"
+                onClick={() => setShowMoreToolsSheet(false)}
+                className="w-7 h-7 rounded-lg hover:bg-zinc-800 text-zinc-400 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5 max-h-56 overflow-y-auto">
+              {TOOL_ITEMS.filter(
+                (t) =>
+                  visibleToolIds.includes(t.id) &&
+                  !CAPCUT_PRIMARY_TOOLS.some((p) => p.id === t.id)
+              ).map((item) => {
+                const Icon = item.icon;
+                const isActive = activeTool === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setShowMoreToolsSheet(false);
+                      setActiveTool(isActive ? null : item.id);
+                    }}
+                    className={`min-h-[48px] px-1.5 py-2 rounded-xl border flex flex-col items-center justify-center gap-1 cursor-pointer ${
+                      isActive
+                        ? 'bg-cyan-500/20 border-cyan-500 text-cyan-200'
+                        : 'bg-[#161822] hover:bg-zinc-800 border-zinc-800 text-zinc-300'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4" />
+                    <span className="text-[10px] font-medium truncate max-w-full">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Accidental Clip Deletion Confirmation Modal */}
+      {clipToConfirmDelete && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-[#0E0F15] border border-zinc-800 p-5 space-y-4 shadow-2xl">
+            <div className="space-y-1.5">
+              <h3 className="font-display text-base font-semibold text-white">Delete Clip?</h3>
+              <p className="text-xs text-zinc-400 leading-relaxed">
+                Remove <span className="text-zinc-200 font-medium">{clipToConfirmDelete.name}</span> from your timeline? You can still restore it with Undo.
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setClipToConfirmDelete(null)}
+                className="flex-1 min-h-[42px] rounded-xl bg-[#161822] hover:bg-zinc-800 border border-zinc-800 text-xs font-semibold text-zinc-200 cursor-pointer"
+              >
+                Keep Clip
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = clipToConfirmDelete.id;
+                  setClipToConfirmDelete(null);
+                  handleDeleteClipImmediate(id);
+                }}
+                className="flex-1 min-h-[42px] rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white cursor-pointer"
+              >
+                Delete Clip
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Video Exit Confirmation Modal (Auto-saves draft safely) */}
       {showExitConfirm && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
@@ -2552,7 +2936,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
               <div className="shrink-0 px-3 sm:px-6 py-2.5 bg-black/80 backdrop-blur-md border-t border-zinc-800/80 flex flex-col gap-2 z-20">
                 <div className="flex items-center gap-3">
                   <span className="font-mono-tabular text-[11px] text-white whitespace-nowrap">
-                    {formatTimecode(currentTime)}
+                    {formatTimecode(currentTime, project.fps)}
                   </span>
                   <input
                     type="range"
@@ -2567,7 +2951,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                     className="flex-1 accent-purple-500 h-1.5 cursor-pointer"
                   />
                   <span className="font-mono-tabular text-[11px] text-zinc-400 whitespace-nowrap">
-                    {formatTimecode(totalDuration)}
+                    {formatTimecode(totalDuration, project.fps)}
                   </span>
                 </div>
 

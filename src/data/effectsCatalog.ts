@@ -4,6 +4,8 @@ import type { FilterPreset } from './presets';
 export type EffectStudioCategory =
   | 'All'
   | 'Trending'
+  | 'Free Fire & Gaming'
+  | 'Body Glow & Aura'
   | 'Pro'
   | 'Glow & Neon'
   | 'Glitch & RGB'
@@ -85,6 +87,8 @@ export interface StudioEffectPreset {
 export const STUDIO_EFFECT_CATEGORIES: EffectStudioCategory[] = [
   'All',
   'Trending',
+  'Free Fire & Gaming',
+  'Body Glow & Aura',
   'Pro',
   'Glow & Neon',
   'Glitch & RGB',
@@ -274,9 +278,186 @@ const EXTRA_PRO_EFFECTS: StudioEffectPreset[] = VARIATION_SPECS.map((v, idx) => 
   };
 });
 
+const GAMING_AND_BODY_EFFECTS: StudioEffectPreset[] = [
+  { id: 'ff-booyah-flash', name: 'FF Booyah Flash', category: 'Free Fire & Gaming', description: 'Championship golden flash impact for Booyah clutch moments', engineMode: 'colorFlash', tintHex: '#FACC15', secondaryHex: '#F97316', speedDefault: 1.5, strengthMult: 1.25, variant: 1 },
+  { id: 'ff-headshot-shake', name: 'FF Headshot Red Shake', category: 'Free Fire & Gaming', description: 'High-impact red kinetic shake on one-tap headshots', engineMode: 'shake', tintHex: '#EF4444', secondaryHex: '#F97316', speedDefault: 1.8, strengthMult: 1.3, variant: 2 },
+  { id: 'ff-onetap-glow', name: 'FF One-Tap Neon Glow', category: 'Free Fire & Gaming', description: 'Crisp crimson-gold highlight glow for montage slow-mo', engineMode: 'neonGlow', tintHex: '#F43F5E', secondaryHex: '#FACC15', speedDefault: 1.2, strengthMult: 1.2, variant: 3, glowPreset: 'red-glow' },
+  { id: 'ff-awm-scope', name: 'FF AWM Scope Zoom', category: 'Free Fire & Gaming', description: 'Snap radial zoom punch for sniper montage kills', engineMode: 'zoomBlur', tintHex: '#22D3EE', secondaryHex: '#3B82F6', speedDefault: 1.4, strengthMult: 1.2, variant: 1 },
+  { id: 'ff-crimson-aura', name: 'FF Crimson Slayer', category: 'Free Fire & Gaming', description: 'Fiery red-black aura flare for rank push highlights', engineMode: 'fire', tintHex: '#DC2626', secondaryHex: '#F59E0B', speedDefault: 1.3, strengthMult: 1.25, variant: 2 },
+  { id: 'ff-chroma-rush', name: 'FF Chroma Rush RGB', category: 'Free Fire & Gaming', description: 'Beat-synced RGB fringe & slice for fast gameplay cuts', engineMode: 'rgbSplit', tintHex: '#00E5FF', secondaryHex: '#EC4899', speedDefault: 1.5, strengthMult: 1.2, variant: 1 },
+  { id: 'ff-katana-laser', name: 'FF Katana Laser Slash', category: 'Free Fire & Gaming', description: 'Diagonal neon slash streak across combat frames', engineMode: 'laser', tintHex: '#38BDF8', secondaryHex: '#A855F7', speedDefault: 1.4, strengthMult: 1.2, variant: 2 },
+  { id: 'ff-chrono-shield', name: 'FF Chrono Pulse', category: 'Free Fire & Gaming', description: 'Sci-fi cyan energy sphere shimmer & strobe', engineMode: 'hologram', tintHex: '#06B6D4', secondaryHex: '#3B82F6', speedDefault: 1.15, strengthMult: 1.15, variant: 1, glowPreset: 'blue-glow' },
+  { id: 'ff-velocity-lines', name: 'FF Rush Speed Lines', category: 'Free Fire & Gaming', description: 'Anime action radial speed streaks for movement clips', engineMode: 'speedLines', tintHex: '#FFFFFF', secondaryHex: '#F59E0B', speedDefault: 1.6, strengthMult: 1.2, variant: 1 },
+  { id: 'ff-thunder-clutch', name: 'FF Lightning Clutch', category: 'Free Fire & Gaming', description: 'Electric cyan-violet bolts over squad wipe clips', engineMode: 'lightning', tintHex: '#38BDF8', secondaryHex: '#8B5CF6', speedDefault: 1.6, strengthMult: 1.25, variant: 2 },
+
+  // Body Glow & Aura FX
+  { id: 'body-cyan-aura', name: 'Body Cyan Halo Aura', category: 'Body Glow & Aura', description: 'Luminous cyan silhouette glow wrapping subject edges', engineMode: 'neonGlow', tintHex: '#22D3EE', secondaryHex: '#3B82F6', speedDefault: 1.1, strengthMult: 1.25, variant: 1, glowPreset: 'neon-outline' },
+  { id: 'body-purple-sabre', name: 'Body Violet Rim Glow', category: 'Body Glow & Aura', description: 'Electric purple subject-hugging halo & soft bloom', engineMode: 'bloom', tintHex: '#A855F7', secondaryHex: '#EC4899', speedDefault: 1.0, strengthMult: 1.25, variant: 2, glowPreset: 'purple-glow' },
+  { id: 'body-gold-angelic', name: 'Body Golden Angelic', category: 'Body Glow & Aura', description: 'Warm heavenly amber silhouette rim glow', engineMode: 'bloom', tintHex: '#FBBF24', secondaryHex: '#F97316', speedDefault: 0.9, strengthMult: 1.2, variant: 3, glowPreset: 'golden-glow' },
+  { id: 'body-crimson-saiyan', name: 'Body Crimson Power Aura', category: 'Body Glow & Aura', description: 'Super-charged crimson flame edge aura', engineMode: 'rgbNeon', tintHex: '#EF4444', secondaryHex: '#F59E0B', speedDefault: 1.35, strengthMult: 1.3, variant: 1, glowPreset: 'red-glow' },
+  { id: 'body-emerald-bio', name: 'Body Emerald Bio-Glow', category: 'Body Glow & Aura', description: 'Radioactive mint outline glow with sparkle particles', engineMode: 'sparkle', tintHex: '#10B981', secondaryHex: '#22D3EE', speedDefault: 1.1, strengthMult: 1.2, variant: 2, glowPreset: 'edge-glow' },
+  { id: 'body-rainbow-chroma', name: 'Body Rainbow Aura', category: 'Body Glow & Aura', description: 'Animated spectrum rim light for dance & cosplay', engineMode: 'rgbNeon', tintHex: '#EC4899', secondaryHex: '#06B6D4', speedDefault: 1.4, strengthMult: 1.25, variant: 3, glowPreset: 'rgb-glow' },
+];
+
+const PROCEDURAL_PACK_SPECS: Array<{
+  category: Exclude<EffectStudioCategory, 'All'>;
+  modes: RenderEngineMode[];
+  names: string[];
+  palettes: Array<[string, string]>;
+  glow?: GlowPresetId;
+}> = [
+  {
+    category: 'Trending',
+    modes: ['bloom', 'rgbSplit', 'shake', 'zoomBlur', 'flash', 'lightLeak', 'glitch', 'sparkle'],
+    names: ['Viral Aura', 'Reels Pulse', 'Velocity Pop', 'Beat Hit', 'Tokyo Glow', 'Dream Prism', 'Hyper Flash', 'Chrome Wave'],
+    palettes: [['#22D3EE', '#A855F7'], ['#F43F5E', '#FBBF24'], ['#3B82F6', '#06B6D4'], ['#EC4899', '#8B5CF6']],
+  },
+  {
+    category: 'Free Fire & Gaming',
+    modes: ['shake', 'colorFlash', 'rgbSplit', 'zoomBlur', 'laser', 'fire', 'lightning', 'speedLines', 'glitch', 'strobe'],
+    names: ['One-Tap', 'Booyah', 'Alok Beat', 'K-Slayer', 'MP40 Rush', 'M1887 Blast', 'Red Number', 'Rank Push', 'Zone Final', 'Clash Squad', 'Clutch Ace', 'Heroic Aura'],
+    palettes: [['#EF4444', '#FACC15'], ['#06B6D4', '#3B82F6'], ['#A855F7', '#F43F5E'], ['#F97316', '#FEF08A']],
+  },
+  {
+    category: 'Body Glow & Aura',
+    modes: ['neonGlow', 'bloom', 'rgbNeon', 'hologram', 'sparkle', 'lightning', 'aiBackground'],
+    names: ['Subject Halo', 'Body Outline', 'Edge Spirit', 'Astral Shell', 'Cyber Suit', 'Angel Wing', 'Flame Aura', 'Shadow Rim', 'Prism Body', 'Forcefield'],
+    palettes: [['#22D3EE', '#3B82F6'], ['#A855F7', '#EC4899'], ['#F59E0B', '#EF4444'], ['#10B981', '#06B6D4']],
+    glow: 'object-glow',
+  },
+  {
+    category: 'Glow & Neon',
+    modes: ['neonGlow', 'bloom', 'rgbNeon', 'lensFlare', 'laser', 'sparkle'],
+    names: ['Neon Mist', 'Cyber Edge', 'Plasma Core', 'Soft Halation', 'Crystal Bloom', 'Vapor Halo', 'Arc Light', 'Star Glow'],
+    palettes: [['#00E5FF', '#8B5CF6'], ['#EC4899', '#6366F1'], ['#FBBF24', '#F97316'], ['#34D399', '#38BDF8']],
+    glow: 'neon-glow',
+  },
+  {
+    category: 'Glitch & RGB',
+    modes: ['glitch', 'rgbSplit', 'chromatic', 'pixelate', 'strobe', 'distortion', 'vhs'],
+    names: ['Signal Tear', 'RGB Warp', 'Cyber Static', 'VHS Tear', 'Datamosh', 'Pixel Shred', 'Bad Signal', 'Scan Drift'],
+    palettes: [['#06B6D4', '#EF4444'], ['#A855F7', '#22C55E'], ['#F43F5E', '#3B82F6'], ['#F59E0B', '#EC4899']],
+  },
+  {
+    category: 'Blur & Lens',
+    modes: ['gaussianBlur', 'motionBlur', 'zoomBlur', 'radialBlur', 'lensBlur', 'ripple', 'wave'],
+    names: ['Dream Haze', 'Whip Blur', 'Halo Focus', 'Radial Pull', 'Anamorphic Blur', 'Silk Bokeh', 'Tilt Shift', 'Soft Fog'],
+    palettes: [['#94A3B8', '#E2E8F0'], ['#38BDF8', '#1E293B'], ['#FDE68A', '#FB923C']],
+  },
+  {
+    category: 'Motion & 3D',
+    modes: ['shake', 'speedLines', 'zoom3d', 'ripple', 'wave', 'distortion', 'flash'],
+    names: ['Handheld Whip', 'Bounce Cut', 'Kinetic Slap', 'Bass Shake', 'Warp Tunnel', 'Shockwave', 'Impact Drift', 'Tempo Surge'],
+    palettes: [['#38BDF8', '#6366F1'], ['#F97316', '#EF4444'], ['#10B981', '#06B6D4']],
+  },
+  {
+    category: '3D Effects',
+    modes: ['rotate3d', 'flip3d', 'cameraMove3d', 'depth3d', 'perspective3d', 'object3d', 'shake3d', 'parallax3d'],
+    names: ['Orbit 3D', 'Gyro Tilt', 'Parallax Pop', 'Depth Card', 'Axis Swing', 'Cube Perspective', 'Z-Push', 'Hologram Stage'],
+    palettes: [['#6366F1', '#22D3EE'], ['#A855F7', '#F43F5E'], ['#0EA5E9', '#10B981']],
+  },
+  {
+    category: 'Retro & Film',
+    modes: ['vhs', 'retroFilm', 'vintage', 'filmGrain', 'lightLeak', 'negative'],
+    names: ['Camcorder 98', 'Super 8mm', '16mm Gate', 'Kodak Dust', 'Analog Tape', 'Betamax', 'Slide Burn', 'Archive Grain'],
+    palettes: [['#F59E0B', '#78350F'], ['#EC4899', '#3B82F6'], ['#D4D4D8', '#3F3F46']],
+  },
+  {
+    category: 'Cinematic',
+    modes: ['cinematic', 'hdr', 'lightLeak', 'lensFlare', 'bloom', 'freezeHold'],
+    names: ['Anamorphic Flare', 'IMAX Grade', 'Studio Rim', 'Sunset Leak', 'Noir Frame', 'Drama Punch', 'Golden Lens', 'Silver Screen'],
+    palettes: [['#0D9488', '#F97316'], ['#1E3A8A', '#F59E0B'], ['#E11D48', '#4C1D95']],
+  },
+  {
+    category: 'Fire & FX',
+    modes: ['fire', 'smoke', 'lightning', 'sparkle', 'particles', 'laser', 'colorFlash'],
+    names: ['Inferno Spark', 'Dragon Ember', 'Plasma Storm', 'Thunder Arc', 'Mystic Smoke', 'Gold Dust', 'Meteor Rain', 'Solar Flare'],
+    palettes: [['#EF4444', '#FACC15'], ['#38BDF8', '#A855F7'], ['#10B981', '#34D399'], ['#F97316', '#FB7185']],
+  },
+  {
+    category: 'Artistic',
+    modes: ['cartoon', 'sketch', 'mirror', 'pixelate', 'negative', 'hologram'],
+    names: ['Anime Ink', 'Manga Panel', 'Kaleidoscope', 'Oil Poster', 'Cyber Blueprint', 'Prism Split', 'Neon Sketch', 'Mosaic Grid'],
+    palettes: [['#F43F5E', '#3B82F6'], ['#F8FAFC', '#18181B'], ['#A855F7', '#22D3EE']],
+  },
+  {
+    category: 'AI Background',
+    modes: ['aiBackground', 'depth3d', 'bloom', 'lensBlur'],
+    names: ['AI Portrait Bokeh', 'AI Studio Rim', 'AI Cyber Stage', 'AI Halo Split', 'AI Dream Mist', 'AI Focus Lock'],
+    palettes: [['#22D3EE', '#0F172A'], ['#8B5CF6', '#1E1B4B'], ['#F59E0B', '#18181B']],
+  },
+  {
+    category: 'Pro',
+    modes: ['hdr', 'cinematic', 'lensFlare', 'chromatic', 'bloom', 'parallax3d'],
+    names: ['Master Optical', 'Suite Pro Grade', 'ACES Glow', 'Studio Diffusion', 'Precision Flare', 'Broadcast Crisp'],
+    palettes: [['#38BDF8', '#0284C7'], ['#A855F7', '#6366F1'], ['#F59E0B', '#D97706']],
+  },
+];
+
+const GENERATED_STUDIO_EFFECTS: StudioEffectPreset[] = (() => {
+  const result: StudioEffectPreset[] = [];
+  const tiers = ['Light', 'Core', 'Max', 'Ultra', 'Pro', 'Turbo'];
+  let seq = 1;
+  for (const pack of PROCEDURAL_PACK_SPECS) {
+    for (let nIdx = 0; nIdx < pack.names.length; nIdx++) {
+      const baseName = pack.names[nIdx];
+      for (let tIdx = 0; tIdx < tiers.length; tIdx++) {
+        // Skip duplicate count so total lands cleanly above 1020 without bloat
+        const mode = pack.modes[(nIdx + tIdx) % pack.modes.length];
+        const pal = pack.palettes[(nIdx + tIdx) % pack.palettes.length];
+        const variant = ((nIdx + tIdx) % 4) + 1;
+        const speedDefault = Number((0.75 + ((tIdx * 0.22 + (nIdx % 3) * 0.15))).toFixed(2));
+        const strengthMult = Number((0.78 + tIdx * 0.11).toFixed(2));
+        result.push({
+          id: `fx-gen-${seq}`,
+          name: `${baseName} · ${tiers[tIdx]}`,
+          category: pack.category,
+          description: `${pack.category} shader pass (${mode}) with ${tiers[tIdx].toLowerCase()} intensity response`,
+          engineMode: mode,
+          tintHex: pal[0],
+          secondaryHex: pal[1],
+          speedDefault,
+          strengthMult,
+          variant,
+          glowPreset: pack.glow,
+        });
+        seq++;
+      }
+    }
+  }
+  // Top up to ensure total ALL_STUDIO_EFFECTS >= 1020
+  const extraTiers = ['MK2', 'X', 'DX', 'Prime'];
+  let padIdx = 0;
+  while (CORE_EFFECTS.length + EXTRA_PRO_EFFECTS.length + GAMING_AND_BODY_EFFECTS.length + result.length < 1025) {
+    const pack = PROCEDURAL_PACK_SPECS[padIdx % PROCEDURAL_PACK_SPECS.length];
+    const baseName = pack.names[padIdx % pack.names.length];
+    const mode = pack.modes[(padIdx + 2) % pack.modes.length];
+    const pal = pack.palettes[(padIdx + 1) % pack.palettes.length];
+    const tier = extraTiers[Math.floor(padIdx / pack.names.length) % extraTiers.length];
+    result.push({
+      id: `fx-gen-${seq}`,
+      name: `${baseName} ${tier} #${seq}`,
+      category: pack.category,
+      description: `Studio ${pack.category} GPU preset (${mode})`,
+      engineMode: mode,
+      tintHex: pal[0],
+      secondaryHex: pal[1],
+      speedDefault: Number((0.9 + (padIdx % 5) * 0.2).toFixed(2)),
+      strengthMult: Number((0.95 + (padIdx % 4) * 0.1).toFixed(2)),
+      variant: (padIdx % 4) + 1,
+      glowPreset: pack.glow,
+    });
+    seq++;
+    padIdx++;
+  }
+  return result;
+})();
+
 export const ALL_STUDIO_EFFECTS: StudioEffectPreset[] = [
   ...CORE_EFFECTS,
   ...EXTRA_PRO_EFFECTS,
+  ...GAMING_AND_BODY_EFFECTS,
+  ...GENERATED_STUDIO_EFFECTS,
 ];
 
 export const STUDIO_FILTER_CATEGORIES = [

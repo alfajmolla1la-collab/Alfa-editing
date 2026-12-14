@@ -19,12 +19,20 @@ export function getExportDimensions(
   aspectRatio: AspectRatio,
   resolution: ExportResolution,
   customW?: number,
-  customH?: number
+  customH?: number,
+  projectCustomW?: number,
+  projectCustomH?: number
 ): { width: number; height: number } {
   if (resolution === 'custom' && customW && customH) {
     return {
-      width: Math.max(256, Math.min(4096, customW & ~1)),
-      height: Math.max(256, Math.min(4096, customH & ~1)),
+      width: Math.max(256, Math.min(4096, Math.round(customW) & ~1)),
+      height: Math.max(256, Math.min(4096, Math.round(customH) & ~1)),
+    };
+  }
+  if (resolution === 'original' && customW && customH) {
+    return {
+      width: Math.max(256, Math.min(4096, Math.round(customW) & ~1)),
+      height: Math.max(256, Math.min(4096, Math.round(customH) & ~1)),
     };
   }
   const shortSide =
@@ -36,6 +44,8 @@ export function getExportDimensions(
       ? 1080
       : resolution === '2k'
       ? 1440
+      : resolution === 'original'
+      ? 1080
       : 2160;
 
   switch (aspectRatio) {
@@ -47,10 +57,23 @@ export function getExportDimensions(
       return { width: shortSide, height: shortSide };
     case '4:5':
       return { width: shortSide, height: Math.round((shortSide * 5) / 4) & ~1 };
+    case 'custom': {
+      const cw = Math.max(64, projectCustomW || customW || 1080);
+      const ch = Math.max(64, projectCustomH || customH || 1350);
+      const ratio = cw / ch;
+      if (cw >= ch) {
+        return { width: Math.round(shortSide * ratio) & ~1, height: shortSide };
+      }
+      return { width: shortSide, height: Math.round(shortSide / ratio) & ~1 };
+    }
   }
 }
 
-export function getPreviewDimensions(aspectRatio: AspectRatio): { width: number; height: number } {
+export function getPreviewDimensions(
+  aspectRatio: AspectRatio,
+  customW?: number,
+  customH?: number
+): { width: number; height: number } {
   switch (aspectRatio) {
     case '9:16':
       return { width: 540, height: 960 };
@@ -60,6 +83,15 @@ export function getPreviewDimensions(aspectRatio: AspectRatio): { width: number;
       return { width: 720, height: 720 };
     case '4:5':
       return { width: 640, height: 800 };
+    case 'custom': {
+      const cw = Math.max(64, customW || 1080);
+      const ch = Math.max(64, customH || 1350);
+      const maxDim = 960;
+      const scale = Math.min(maxDim / Math.max(cw, ch), 960 / Math.max(cw, ch));
+      const w = Math.max(240, Math.round(cw * scale) & ~1);
+      const h = Math.max(240, Math.round(ch * scale) & ~1);
+      return { width: w, height: h };
+    }
   }
 }
 
@@ -72,11 +104,12 @@ export function getProjectDuration(project: Project): number {
   return Math.max(0.5, maxEnd);
 }
 
-export function formatTimecode(seconds: number): string {
+export function formatTimecode(seconds: number, fps = 30): string {
   const safe = Math.max(0, seconds);
+  const safeFps = Math.max(1, Math.round(fps || 30));
   const mins = Math.floor(safe / 60);
   const secs = Math.floor(safe % 60);
-  const frames = Math.floor((safe % 1) * 30);
+  const frames = Math.floor((safe % 1) * safeFps) % safeFps;
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(frames).padStart(2, '0')}`;
 }
 
@@ -2057,7 +2090,8 @@ function renderEffectLayerClip(
   fxClip: TimelineClip,
   time: number,
   width: number,
-  height: number
+  height: number,
+  mediaElements?: Map<string, HTMLVideoElement | HTMLImageElement>
 ) {
   const localTime = time - fxClip.startTime;
   const cfg = fxClip.effectLayer;
@@ -2078,6 +2112,48 @@ function renderEffectLayerClip(
     Math.abs(tsy - 1) > 0.005 ||
     Math.abs(rotDeg) > 0.2;
 
+  // Render optional Photo inside Effect (supported in both preview and MP4 export)
+  if (cfg?.effectPhotoAssetId && mediaElements) {
+    const photoEl = mediaElements.get(cfg.effectPhotoAssetId);
+    if (photoEl) {
+      const pSrcW =
+        photoEl instanceof HTMLVideoElement ? photoEl.videoWidth : photoEl.naturalWidth;
+      const pSrcH =
+        photoEl instanceof HTMLVideoElement ? photoEl.videoHeight : photoEl.naturalHeight;
+      if (pSrcW > 0 && pSrcH > 0) {
+        const pScaleBase = Math.max(width / pSrcW, height / pSrcH);
+        const pUserScale = Math.max(0.15, Math.min(2.5, cfg.effectPhotoScale ?? 0.65));
+        const dw = pSrcW * pScaleBase * pUserScale * ts * tsx;
+        const dh = pSrcH * pScaleBase * pUserScale * ts * tsy;
+        const pcx = width / 2 + tx * (width / 2);
+        const pcy = height / 2 + ty * (height / 2);
+        const shape = cfg.effectPhotoMaskShape || 'circle';
+
+        ctx.save();
+        ctx.globalCompositeOperation = cfg.effectPhotoBlend || 'screen';
+        ctx.globalAlpha = Math.max(0, Math.min(1, ((cfg.effectPhotoOpacity ?? 75) / 100) * (opacity / 100)));
+        ctx.translate(pcx, pcy);
+        ctx.rotate((rotDeg * Math.PI) / 180);
+
+        if (shape === 'circle') {
+          ctx.beginPath();
+          ctx.arc(0, 0, Math.min(dw, dh) * 0.48, 0, Math.PI * 2);
+          ctx.clip();
+        } else if (shape === 'vignette') {
+          ctx.beginPath();
+          ctx.roundRect(-dw * 0.44, -dh * 0.44, dw * 0.88, dh * 0.88, Math.min(dw, dh) * 0.16);
+          ctx.clip();
+        } else if (shape === 'split') {
+          ctx.beginPath();
+          ctx.rect(-dw / 2, -dh / 2, dw * 0.5, dh);
+          ctx.clip();
+        }
+        ctx.drawImage(photoEl, -dw / 2, -dh / 2, dw, dh);
+        ctx.restore();
+      }
+    }
+  }
+
   if (fxClip.laser?.enabled) {
     const activeVideoClip = project.clips.find(
       (c) => c.type === 'video' && time >= c.startTime && time <= c.startTime + c.duration
@@ -2097,7 +2173,8 @@ function renderEffectLayerClip(
 
   const preset = findEffectPreset(cfg?.presetId || fxClip.effectId);
   const hasFilterLayer = Boolean(cfg?.filterId && cfg.filterId !== 'none');
-  if (!preset && !hasFilterLayer) return;
+  const hasGlowLayer = Boolean(fxClip.glow?.enabled);
+  if (!preset && !hasFilterLayer && !hasGlowLayer) return;
 
   const targetCtx = hasRegionTransform ? getFxLayer(width, height).ctx : ctx;
   if (hasRegionTransform) {
@@ -2151,6 +2228,14 @@ function renderEffectLayerClip(
     );
   }
 
+  if (hasGlowLayer && fxClip.glow) {
+    const glowed = gpuGlowEngine.applyGlow(targetCtx.canvas, fxClip.glow, localTime);
+    targetCtx.save();
+    targetCtx.globalAlpha = Math.max(0, Math.min(1, opacity / 100));
+    targetCtx.drawImage(glowed, 0, 0, width, height);
+    targetCtx.restore();
+  }
+
   if (hasRegionTransform) {
     const cx = width / 2 + tx * (width / 2);
     const cy = height / 2 + ty * (height / 2);
@@ -2180,7 +2265,7 @@ function renderPass(
   allowEffects: boolean
 ) {
   ctx.save();
-  ctx.fillStyle = '#050507';
+  ctx.fillStyle = project.canvasBackground || '#050507';
   ctx.fillRect(0, 0, width, height);
 
   const trackMap = new Map(project.tracks.map((t) => [t.id, t]));
@@ -2191,9 +2276,53 @@ function renderPass(
 
   const drawSingleTrackClip = (clip: TimelineClip, trackKind: string) => {
     renderedIds.add(clip.id);
+    if (clip.type === 'animation' || trackKind === 'animation') {
+      if (allowEffects && clip.animationLayerPreset && clip.animationLayerPreset !== 'none') {
+        const localTime = time - clip.startTime;
+        const acc: ClipAnimationEval = {
+          offsetX: 0,
+          offsetY: 0,
+          scaleX: 1,
+          scaleY: 1,
+          rotation: 0,
+          opacity: 1,
+          blurPx: 0,
+          glitchAmt: 0,
+        };
+        applySlotAnimation(
+          {
+            presetId: clip.animationLayerPreset,
+            duration: clip.duration,
+            speed: clip.animationLayerSpeed ?? 1,
+            intensity: clip.animationLayerIntensity ?? 80,
+            direction: clip.animationLayerDirection ?? 'auto',
+          },
+          'loop',
+          localTime,
+          clip.duration,
+          width,
+          height,
+          acc
+        );
+        const fxBuf = getFxLayer(width, height);
+        fxBuf.ctx.drawImage(ctx.canvas, 0, 0, width, height);
+        ctx.save();
+        ctx.fillStyle = project.canvasBackground || '#050507';
+        ctx.fillRect(0, 0, width, height);
+        ctx.globalAlpha = Math.max(0, Math.min(1, acc.opacity));
+        if (acc.blurPx > 0.5) ctx.filter = `blur(${acc.blurPx.toFixed(1)}px)`;
+        ctx.translate(width / 2 + acc.offsetX, height / 2 + acc.offsetY);
+        ctx.rotate((acc.rotation * Math.PI) / 180);
+        ctx.scale(acc.scaleX, acc.scaleY);
+        ctx.drawImage(fxBuf.canvas, -width / 2, -height / 2, width, height);
+        ctx.filter = 'none';
+        ctx.restore();
+      }
+      return;
+    }
     if (clip.type === 'effect') {
       if (allowEffects) {
-        renderEffectLayerClip(ctx, project, clip, time, width, height);
+        renderEffectLayerClip(ctx, project, clip, time, width, height, mediaElements);
       }
       return;
     }
@@ -2253,7 +2382,7 @@ function renderPass(
   // Bottom-most track in timeline draws first; top-most track draws last (supports Effect layers above OR below Video)
   const zOrderedTracks = [...project.tracks].reverse();
   for (const track of zOrderedTracks) {
-    if (track.hidden || track.kind === 'audio') continue;
+    if (track.hidden || track.kind === 'audio' || track.kind === 'music') continue;
     const trackClips = activeClips.filter((c) => c.trackId === track.id);
     for (const clip of trackClips) {
       drawSingleTrackClip(clip, track.kind);
@@ -2426,7 +2555,8 @@ export function renderFrameToCanvas(
   mediaElements: Map<string, HTMLVideoElement | HTMLImageElement>,
   width: number,
   height: number,
-  beforeAfterSplit?: number | null
+  beforeAfterSplit?: number | null,
+  smartHdr = false
 ) {
   if (typeof beforeAfterSplit === 'number' && beforeAfterSplit > 0 && beforeAfterSplit < 1) {
     if (!beforeAfterCanvas) {
@@ -2472,4 +2602,20 @@ export function renderFrameToCanvas(
   }
 
   renderPass(ctx, project, time, mediaElements, width, height, true);
+
+  if (smartHdr) {
+    const fxBuf = getFxLayer(width, height);
+    fxBuf.ctx.clearRect(0, 0, width, height);
+    fxBuf.ctx.drawImage(ctx.canvas, 0, 0, width, height);
+
+    ctx.save();
+    ctx.filter = 'contrast(1.07) saturate(1.13) brightness(1.03)';
+    ctx.drawImage(fxBuf.canvas, 0, 0, width, height);
+    ctx.filter = 'none';
+
+    ctx.globalCompositeOperation = 'screen';
+    ctx.globalAlpha = 0.12;
+    ctx.drawImage(fxBuf.canvas, 0, 0, width, height);
+    ctx.restore();
+  }
 }

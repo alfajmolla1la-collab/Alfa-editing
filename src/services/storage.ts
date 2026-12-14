@@ -1,4 +1,4 @@
-import { CustomLut, Project } from '../types/editor';
+import { AspectRatio, CustomLut, Project } from '../types/editor';
 
 const DB_NAME = 'alfa_editor_pro_db';
 const DB_VERSION = 2;
@@ -37,7 +37,7 @@ export interface CustomStoreUpload {
   category: string;
   tier: 'Free' | 'Premium';
   duration: number;
-  aspectRatio?: '9:16' | '16:9' | '1:1' | '4:5';
+  aspectRatio?: AspectRatio;
   blobId: string;
   mimeType: string;
   createdAt: number;

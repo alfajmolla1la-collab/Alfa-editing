@@ -1057,7 +1057,8 @@ class GpuEffectsEngine {
   }
 
   public generateLiveThumbnail(preset: StudioEffectPreset): string {
-    const cached = this.thumbCache.get(preset.id);
+    const sigKey = `${preset.engineMode}|${preset.tintHex}|${preset.secondaryHex}|${Math.round(preset.strengthMult * 10)}|${Math.round(preset.variant * 10)}`;
+    const cached = this.thumbCache.get(sigKey) || this.thumbCache.get(preset.id);
     if (cached) return cached;
 
     const sample = this.getDefaultThumbSample();
@@ -1068,8 +1069,12 @@ class GpuEffectsEngine {
     octx.drawImage(sample, 0, 0);
 
     this.applyEffectToCanvas(octx, out.width, out.height, preset, 85, preset.speedDefault, 0, 0, 0.72);
-    const dataUrl = out.toDataURL('image/jpeg', 0.8);
-    this.thumbCache.set(preset.id, dataUrl);
+    const dataUrl = out.toDataURL('image/jpeg', 0.76);
+    if (this.thumbCache.size > 320) {
+      const oldest = this.thumbCache.keys().next().value;
+      if (oldest) this.thumbCache.delete(oldest);
+    }
+    this.thumbCache.set(sigKey, dataUrl);
     return dataUrl;
   }
 }

@@ -142,11 +142,14 @@ export default function App() {
   const handleAddStoreAudioToActive = async (asset: MediaAsset) => {
     if (activeProject) {
       const latest = (await getProjectFromDB(activeProject.id)) ?? activeProject;
-      const audioTrackId = latest.tracks.find((t) => t.kind === 'audio')?.id || 'track-audio';
+      const musicTrackId =
+        latest.tracks.find((t) => t.kind === 'music')?.id ||
+        latest.tracks.find((t) => t.kind === 'audio')?.id ||
+        'track-music';
       const endOfAudio = latest.clips
-        .filter((c) => c.trackId === audioTrackId)
+        .filter((c) => c.trackId === musicTrackId)
         .reduce((m, c) => Math.max(m, c.startTime + c.duration), 0);
-      const clip = createClipFromAsset(asset, audioTrackId, endOfAudio);
+      const clip = createClipFromAsset(asset, musicTrackId, endOfAudio);
       const updated: Project = {
         ...latest,
         updatedAt: Date.now(),
@@ -158,7 +161,7 @@ export default function App() {
     } else {
       const proj = createEmptyProject(asset.name, '9:16', 'reels');
       proj.assets[asset.id] = asset;
-      proj.clips.push(createClipFromAsset(asset, 'track-audio', 0));
+      proj.clips.push(createClipFromAsset(asset, 'track-music', 0));
       await handleSaveProject(proj);
       setShowStore(false);
       setInitialTool('audio');
@@ -235,6 +238,17 @@ export default function App() {
           onStartVoiceStudio={handleStartVoiceStudio}
           onOpenStore={() => setShowStore(true)}
           onRestoreCloudProject={handleRestoreCloudProject}
+          onOpenDiscoveryTool={async (tool: ToolId) => {
+            if (projects.length > 0) {
+              setInitialTool(tool);
+              setActiveProject(projects[0]);
+            } else {
+              const proj = createEmptyProject(`Studio ${projects.length + 1}`, '9:16', 'reels');
+              await handleSaveProject(proj);
+              setInitialTool(tool);
+              setActiveProject(proj);
+            }
+          }}
         />
       )}
 

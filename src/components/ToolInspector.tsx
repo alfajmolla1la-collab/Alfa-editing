@@ -69,6 +69,7 @@ import {
 import { AiToolsPanel } from './panels/AiToolsPanel';
 import { AnimationSlotTab, AnimationStudioPanel } from './panels/AnimationStudioPanel';
 import { BlendStudioPanel } from './panels/BlendStudioPanel';
+import { CanvasStudioPanel } from './panels/CanvasStudioPanel';
 import { CaptionsStudioPanel } from './panels/CaptionsStudioPanel';
 import { CutoutStudioPanel } from './panels/CutoutStudioPanel';
 import { EffectsFiltersPanel } from './panels/EffectsFiltersPanel';
@@ -80,12 +81,17 @@ import { MotionTrackingPanel } from './panels/MotionTrackingPanel';
 import { PositionStudioPanel } from './panels/PositionStudioPanel';
 import { TextStudioPanel } from './panels/TextStudioPanel';
 import { TransitionStudioPanel } from './panels/TransitionStudioPanel';
+import { ClipAnimationDirection, ClipAnimationPresetId } from '../types/editor';
 
 export const TOOL_ITEMS: Array<{ id: ToolId; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: 'media', label: 'Media', icon: Film },
+  { id: 'canvas', label: 'Canvas', icon: Crop },
   { id: 'effects', label: 'Effects', icon: Wand2 },
   { id: 'laser', label: 'Laser FX', icon: Zap },
   { id: 'mask', label: 'Mask', icon: Shapes },
   { id: 'blend', label: 'Blend', icon: Blend },
+  { id: 'adjust', label: 'Adjust', icon: Sliders },
+  { id: 'volume', label: 'Volume', icon: Volume2 },
   { id: 'enhance', label: 'Enhance', icon: Sun },
   { id: 'tracking', label: 'Tracking', icon: Crosshair },
   { id: 'animation', label: 'Animation', icon: Play },
@@ -104,12 +110,12 @@ export const TOOL_ITEMS: Array<{ id: ToolId; label: string; icon: React.Componen
   { id: 'motion', label: 'Speed Ramp', icon: Film },
   { id: 'stabilize', label: 'Stabilize', icon: Scissors },
   { id: 'color', label: 'Color Grade', icon: Palette },
-  { id: 'crop', label: 'Position', icon: Crop },
+  { id: 'crop', label: 'Crop', icon: Crop },
   { id: 'chromakey', label: 'Chroma Key', icon: Pipette },
   { id: 'bgremove', label: 'BG Remove', icon: Eraser },
   { id: 'voice', label: 'Voiceover', icon: Mic },
   { id: 'extract', label: 'Extract Audio', icon: FileAudio },
-  { id: 'pip', label: 'PiP Overlay', icon: ImagePlus },
+  { id: 'pip', label: 'Overlay', icon: ImagePlus },
   { id: 'assets', label: 'Assets', icon: FolderKanban },
 ];
 
@@ -125,6 +131,7 @@ interface ToolInspectorProps {
   onBeforeAfterChange: (val: number | null) => void;
   onSelectTool: (tool: ToolId | null) => void;
   onSelectClip: (clipId: string) => void;
+  onUpdateProject?: (updater: (p: Project) => Project) => void;
   onUpdateClip: (clipId: string, updater: (c: TimelineClip) => TimelineClip, commit?: boolean) => void;
   onSeek: (time: number) => void;
   onAddTextClip: (text: string, isCaption?: boolean, overrideStyle?: Partial<TextStyleConfig>) => void;
@@ -132,12 +139,19 @@ interface ToolInspectorProps {
   onAddTrackedText: (text: string, points: TrackingKeyframe[], startTime: number, duration: number) => void;
   onAddTrackedSticker: (stickerId: string, emoji: string | undefined, points: TrackingKeyframe[], startTime: number, duration: number) => void;
   onAddLaserLayerClip?: (preset: LaserPresetDef) => string;
+  onAddAnimationLayerClip?: (
+    presetId: ClipAnimationPresetId,
+    speed: number,
+    intensity: number,
+    direction: ClipAnimationDirection
+  ) => void;
   onAddBuiltInMusic: (musicId: string) => Promise<void>;
   onAddAudioAsset: (asset: MediaAsset) => void;
   onAddVideoAsset: (asset: MediaAsset) => void;
   onInsertExistingAsset: (asset: MediaAsset) => void;
   onImportAudioFiles: (files: FileList) => Promise<void>;
   onImportPipFiles: (files: FileList) => Promise<void>;
+  onImportMediaFiles?: (files: FileList) => Promise<void>;
   onAddVoiceRecording: (blob: Blob, duration: number) => Promise<void>;
   onExtractAudio: (clipId: string) => void;
   onFreezeFrame: (clipId: string) => void;
@@ -192,6 +206,7 @@ export const ToolInspector: React.FC<ToolInspectorProps> = ({
   onBeforeAfterChange,
   onSelectTool,
   onSelectClip,
+  onUpdateProject,
   onUpdateClip,
   onSeek,
   onAddTextClip,
@@ -199,12 +214,14 @@ export const ToolInspector: React.FC<ToolInspectorProps> = ({
   onAddTrackedText,
   onAddTrackedSticker,
   onAddLaserLayerClip,
+  onAddAnimationLayerClip,
   onAddBuiltInMusic,
   onAddAudioAsset,
   onAddVideoAsset,
   onInsertExistingAsset,
   onImportAudioFiles,
   onImportPipFiles,
+  onImportMediaFiles,
   onAddVoiceRecording,
   onExtractAudio,
   onFreezeFrame,
@@ -234,6 +251,7 @@ export const ToolInspector: React.FC<ToolInspectorProps> = ({
 
   const audioFileRef = useRef<HTMLInputElement>(null);
   const pipFileRef = useRef<HTMLInputElement>(null);
+  const mediaFileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     return () => {
@@ -389,11 +407,24 @@ export const ToolInspector: React.FC<ToolInspectorProps> = ({
           }
         }}
       />
+      <input
+        ref={mediaFileRef}
+        type="file"
+        accept="video/*,image/*,audio/*"
+        multiple
+        className="hidden"
+        onChange={async (e) => {
+          if (e.target.files?.length && onImportMediaFiles) {
+            await onImportMediaFiles(e.target.files);
+            e.target.value = '';
+          }
+        }}
+      />
 
       {/* Inspector Header */}
       <div className="h-11 px-4 border-b border-zinc-800/80 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2 min-w-0">
-          <Sliders className="w-4 h-4 text-purple-400 shrink-0" />
+          <Sliders className="w-4 h-4 text-cyan-400 shrink-0" />
           <span className="font-display font-semibold text-sm text-white truncate">{toolTitle}</span>
         </div>
         <button
@@ -407,14 +438,92 @@ export const ToolInspector: React.FC<ToolInspectorProps> = ({
 
       {/* Inspector Body */}
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        {activeTool === 'canvas' && onUpdateProject && (
+          <CanvasStudioPanel
+            project={project}
+            selectedClip={targetVisualClip}
+            onUpdateProject={onUpdateProject}
+            onUpdateClip={onUpdateClip}
+            onMatchVideoAspectRatio={onMatchVideoAspectRatio}
+          />
+        )}
+
         {activeTool === 'animation' && (
           <AnimationStudioPanel
             targetClip={targetVisualClip}
             activeTab={animationTab}
             onTabChange={onAnimationTabChange}
             onUpdateClip={onUpdateClip}
+            onAddAnimationLayerClip={onAddAnimationLayerClip}
             onSelectTool={onSelectTool}
           />
+        )}
+
+        {activeTool === 'volume' && (
+          <div className="space-y-4">
+            {targetAudioClip ? (
+              <div className="p-3.5 rounded-xl bg-[#161822] border border-zinc-800 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-white truncate">{targetAudioClip.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => onUpdateClip(targetAudioClip.id, (c) => ({ ...c, muted: !c.muted }), true)}
+                    className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
+                      targetAudioClip.muted ? 'bg-rose-500/20 text-rose-400' : 'bg-emerald-500/20 text-emerald-300'
+                    }`}
+                  >
+                    {targetAudioClip.muted ? 'Muted' : 'Audio On'}
+                  </button>
+                </div>
+                <SliderRow
+                  label="Volume"
+                  value={Math.round(targetAudioClip.volume * 100)}
+                  min={0}
+                  max={200}
+                  unit="%"
+                  onChange={(v) => onUpdateClip(targetAudioClip.id, (c) => ({ ...c, volume: v / 100 }))}
+                />
+                <SliderRow
+                  label="Fade In"
+                  value={targetAudioClip.fadeIn}
+                  min={0}
+                  max={4}
+                  step={0.1}
+                  unit="s"
+                  onChange={(v) => onUpdateClip(targetAudioClip.id, (c) => ({ ...c, fadeIn: v }))}
+                />
+                <SliderRow
+                  label="Fade Out"
+                  value={targetAudioClip.fadeOut}
+                  min={0}
+                  max={4}
+                  step={0.1}
+                  unit="s"
+                  onChange={(v) => onUpdateClip(targetAudioClip.id, (c) => ({ ...c, fadeOut: v }))}
+                />
+                <SliderRow
+                  label="Noise Reduction"
+                  value={targetAudioClip.noiseReduction ?? 0}
+                  min={0}
+                  max={100}
+                  unit="%"
+                  onChange={(v) => onUpdateClip(targetAudioClip.id, (c) => ({ ...c, noiseReduction: v }))}
+                />
+                {targetAudioClip.type === 'video' && (
+                  <button
+                    type="button"
+                    onClick={() => onExtractAudio(targetAudioClip.id)}
+                    className="min-h-[38px] w-full rounded-xl bg-[#0D0E14] border border-emerald-500/40 text-emerald-300 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <FileAudio className="w-3.5 h-3.5" />
+                    <span>Extract Audio to Audio Track</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs text-zinc-400">Select a video or music clip to control volume and fades.</p>
+            )}
+          </div>
         )}
 
         {activeTool === 'laser' && (
@@ -1081,22 +1190,50 @@ export const ToolInspector: React.FC<ToolInspectorProps> = ({
           </div>
         )}
 
-        {/* COLOR GRADING */}
-        {activeTool === 'color' && (
+        {/* ADJUST & COLOR GRADING (InShot Adjust tool) */}
+        {(activeTool === 'color' || activeTool === 'adjust') && (
           <div className="space-y-3.5">
             {targetVisualClip ? (
               <>
-                <div className="flex justify-end">
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onBeforeAfterChange(beforeAfterSplit === null ? 0.5 : null)}
+                    className={`px-2.5 py-1 rounded-lg border text-xs font-medium cursor-pointer ${
+                      beforeAfterSplit !== null
+                        ? 'bg-purple-600/25 border-purple-500 text-white'
+                        : 'bg-[#161822] border-zinc-800 text-zinc-300'
+                    }`}
+                  >
+                    {beforeAfterSplit !== null ? 'Hide Compare' : 'Before / After'}
+                  </button>
                   <button
                     type="button"
                     onClick={() =>
-                      onUpdateClip(targetVisualClip.id, (c) => ({ ...c, colorGrade: { ...DEFAULT_COLOR_GRADE } }), true)
+                      onUpdateClip(
+                        targetVisualClip.id,
+                        (c) => ({
+                          ...c,
+                          hdrBoost: 0,
+                          aiEnhance: 0,
+                          colorGrade: { ...DEFAULT_COLOR_GRADE },
+                        }),
+                        true
+                      )
                     }
                     className="text-xs text-purple-400 hover:underline cursor-pointer"
                   >
                     Reset All
                   </button>
                 </div>
+                <SliderRow
+                  label="HDR Boost"
+                  value={targetVisualClip.hdrBoost ?? 0}
+                  min={0}
+                  max={100}
+                  unit="%"
+                  onChange={(v) => onUpdateClip(targetVisualClip.id, (c) => ({ ...c, hdrBoost: v }))}
+                />
                 {(
                   [
                     ['exposure', 'Exposure', -100, 100],
@@ -1306,14 +1443,33 @@ export const ToolInspector: React.FC<ToolInspectorProps> = ({
           </div>
         )}
 
-        {/* ASSET LIBRARY BIN */}
-        {activeTool === 'assets' && (
-          <div className="space-y-2.5">
-            <div className="text-xs font-semibold text-zinc-400">
+        {/* MEDIA & ASSET LIBRARY BIN */}
+        {(activeTool === 'media' || activeTool === 'assets') && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => mediaFileRef.current?.click()}
+                className="min-h-[44px] px-3 rounded-xl bg-white hover:bg-zinc-100 text-zinc-950 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Add Video / Photo</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => pipFileRef.current?.click()}
+                className="min-h-[44px] px-3 rounded-xl bg-[#161822] hover:bg-zinc-800 border border-zinc-800 text-cyan-300 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <ImagePlus className="w-4 h-4" />
+                <span>Add Overlay</span>
+              </button>
+            </div>
+
+            <div className="text-xs font-semibold text-zinc-400 pt-1">
               Project Media Bin ({Object.keys(project.assets).length} files)
             </div>
             {Object.values(project.assets).length === 0 ? (
-              <p className="text-xs text-zinc-500">No media files in this project yet.</p>
+              <p className="text-xs text-zinc-500">Tap &ldquo;Add Video / Photo&rdquo; above to import clips from your device.</p>
             ) : (
               Object.values(project.assets).map((asset) => (
                 <div
@@ -1329,7 +1485,7 @@ export const ToolInspector: React.FC<ToolInspectorProps> = ({
                   <button
                     type="button"
                     onClick={() => onInsertExistingAsset(asset)}
-                    className="px-2.5 py-1.5 rounded-lg bg-purple-600 text-white text-[11px] font-semibold shrink-0 cursor-pointer"
+                    className="px-2.5 py-1.5 rounded-lg bg-cyan-500 text-zinc-950 text-[11px] font-bold shrink-0 cursor-pointer"
                   >
                     + Insert
                   </button>

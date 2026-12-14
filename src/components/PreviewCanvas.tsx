@@ -120,7 +120,21 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     | null
   >(null);
 
-  const dims = getPreviewDimensions(project.aspectRatio);
+  const dims = getPreviewDimensions(project.aspectRatio, project.customWidth, project.customHeight);
+  const renderStateRef = useRef({
+    project,
+    currentTime,
+    width: dims.width,
+    height: dims.height,
+    beforeAfterSplit,
+  });
+  renderStateRef.current = {
+    project,
+    currentTime,
+    width: dims.width,
+    height: dims.height,
+    beforeAfterSplit,
+  };
 
   // Measure outer stage container cleanly so video fills maximum available space with exact aspect ratio
   useEffect(() => {
@@ -178,7 +192,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
               if (!cancelled && canvasRef.current) {
                 const ctx = canvasRef.current.getContext('2d');
                 if (ctx) {
-                  renderFrameToCanvas(ctx, project, currentTime, elements, dims.width, dims.height, beforeAfterSplit);
+                  const s = renderStateRef.current;
+                  renderFrameToCanvas(ctx, s.project, s.currentTime, elements, s.width, s.height, s.beforeAfterSplit);
                 }
               }
             };
@@ -193,7 +208,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
               if (!cancelled && canvasRef.current) {
                 const ctx = canvasRef.current.getContext('2d');
                 if (ctx) {
-                  renderFrameToCanvas(ctx, project, currentTime, elements, dims.width, dims.height, beforeAfterSplit);
+                  const s = renderStateRef.current;
+                  renderFrameToCanvas(ctx, s.project, s.currentTime, elements, s.width, s.height, s.beforeAfterSplit);
                 }
               }
             };
@@ -307,7 +323,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       if (canvasRef.current) {
         const ctx = canvasRef.current.getContext('2d');
         if (ctx) {
-          renderFrameToCanvas(ctx, project, currentTime, mediaElementsRef.current, dims.width, dims.height, beforeAfterSplit);
+          const s = renderStateRef.current;
+          renderFrameToCanvas(ctx, s.project, s.currentTime, mediaElementsRef.current, s.width, s.height, s.beforeAfterSplit);
         }
       }
     };
@@ -316,7 +333,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     );
     vids.forEach((v) => v.addEventListener('seeked', handleSeeked));
     return () => vids.forEach((v) => v.removeEventListener('seeked', handleSeeked));
-  }, [project, currentTime, isPlaying, dims.width, dims.height, beforeAfterSplit]);
+  }, [project.assets, project.clips]);
 
   const selectedClip: TimelineClip | undefined = project.clips.find((c) => c.id === selectedClipId);
   const selectedVisible = Boolean(

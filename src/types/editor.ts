@@ -1,8 +1,17 @@
-export type AspectRatio = '9:16' | '16:9' | '1:1' | '4:5';
+export type AspectRatio = '9:16' | '16:9' | '1:1' | '4:5' | 'custom';
 
-export type MediaType = 'video' | 'image' | 'audio' | 'text' | 'sticker' | 'effect';
+export type MediaType = 'video' | 'image' | 'audio' | 'text' | 'sticker' | 'effect' | 'animation';
 
-export type TrackKind = 'video' | 'overlay' | 'text' | 'effect' | 'audio';
+export type TrackKind =
+  | 'video'
+  | 'overlay'
+  | 'effect'
+  | 'filter'
+  | 'text'
+  | 'sticker'
+  | 'audio'
+  | 'music'
+  | 'animation';
 
 export type EasingType = 'linear' | 'easeInOut' | 'spring';
 
@@ -394,6 +403,11 @@ export interface EffectLayerConfig {
   filterId?: string;
   filterIntensity?: number; // 0 to 100
   colorGrade?: ColorGrade;
+  effectPhotoAssetId?: string;
+  effectPhotoOpacity?: number; // 0 to 100
+  effectPhotoScale?: number; // 0.2 to 2.5
+  effectPhotoBlend?: BlendModeId;
+  effectPhotoMaskShape?: 'full' | 'circle' | 'vignette' | 'split';
   intensityKeyframes: EffectKeyframe[];
 }
 
@@ -467,6 +481,12 @@ export interface TimelineClip {
   trackedGlow?: TrackedGlowOverlay;
   laser?: LaserBeamConfig;
 
+  // Standalone Animation Track Layer
+  animationLayerPreset?: ClipAnimationPresetId;
+  animationLayerSpeed?: number;
+  animationLayerIntensity?: number;
+  animationLayerDirection?: ClipAnimationDirection;
+
   // Text & Stickers
   textStyle?: TextStyleConfig;
   stickerId?: string;
@@ -510,6 +530,9 @@ export interface Project {
   id: string;
   name: string;
   aspectRatio: AspectRatio;
+  customWidth?: number;
+  customHeight?: number;
+  canvasBackground?: string;
   fps: 24 | 30 | 60 | 120;
   updatedAt: number;
   createdAt: number;
@@ -523,6 +546,10 @@ export interface Project {
 }
 
 export type ToolId =
+  | 'media'
+  | 'canvas'
+  | 'adjust'
+  | 'volume'
   | 'animation'
   | 'laser'
   | 'glow'
@@ -553,7 +580,11 @@ export type ToolId =
   | 'pip'
   | 'assets';
 
-export type ExportResolution = '480p' | '720p' | '1080p' | '2k' | '4k' | 'custom';
+export type ExportResolution = 'original' | '480p' | '720p' | '1080p' | '2k' | '4k' | 'custom';
+
+export type ExportCodec = 'h264' | 'h265';
+
+export type ExportQualityPreset = 'recommended' | 'high' | 'ultra';
 
 export interface ExportSettings {
   resolution: ExportResolution;
@@ -562,10 +593,13 @@ export interface ExportSettings {
   fps: 24 | 30 | 60 | 120;
   bitrateMbps: number;
   format: 'mp4';
+  codec?: ExportCodec;
+  qualityPreset?: ExportQualityPreset;
+  smartHdr?: boolean;
 }
 
 export interface ExportProgress {
-  phase: 'preparing' | 'audio' | 'video' | 'muxing' | 'done' | 'error';
+  phase: 'preparing' | 'audio' | 'video' | 'muxing' | 'saving' | 'done' | 'error';
   currentFrame: number;
   totalFrames: number;
   percent: number;

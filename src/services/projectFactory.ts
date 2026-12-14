@@ -5,6 +5,7 @@ import {
   TemplateDef,
   createBaseClip,
   createDefaultTracks,
+  ensureStudioTracks,
 } from '../data/presets';
 import {
   STORE_MUSIC_ITEMS,
@@ -14,11 +15,12 @@ import {
 import { AspectRatio, MediaAsset, Project, TimelineClip } from '../types/editor';
 import { generateBuiltInMusicAsset, generateStoreMusicAsset, inspectAndImportFile, uid } from './mediaProcessor';
 
-export function formatTimecode(seconds: number): string {
+export function formatTimecode(seconds: number, fps = 30): string {
   const safe = Math.max(0, seconds);
+  const safeFps = Math.max(1, Math.round(fps || 30));
   const mins = Math.floor(safe / 60);
   const secs = Math.floor(safe % 60);
-  const frames = Math.floor((safe % 1) * 30);
+  const frames = Math.floor((safe % 1) * safeFps) % safeFps;
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(frames).padStart(2, '0')}`;
 }
 
@@ -33,6 +35,7 @@ export function createEmptyProject(
     name,
     aspectRatio,
     fps: 30,
+    canvasBackground: '#050507',
     createdAt: now,
     updatedAt: now,
     isDraft: true,
@@ -182,7 +185,7 @@ export async function createProjectFromTemplate(templateId: string): Promise<Pro
 
   const audioClip = createBaseClip({
     id: uid('clip'),
-    trackId: 'track-audio',
+    trackId: 'track-music',
     assetId: musicAsset.id,
     type: 'audio',
     name: musicAsset.name,
@@ -373,7 +376,7 @@ export async function createProjectFromStoreTemplate(
 
   const audioClip = createBaseClip({
     id: uid('clip'),
-    trackId: 'track-audio',
+    trackId: 'track-music',
     assetId: musicAsset.id,
     type: 'audio',
     name: musicAsset.name,
@@ -478,7 +481,10 @@ export async function applyStoreTemplateToProject(
     },
   });
 
-  const audioTrackId = existing.tracks.find((t) => t.kind === 'audio')?.id || 'track-audio';
+  const audioTrackId =
+    existing.tracks.find((t) => t.kind === 'music')?.id ||
+    existing.tracks.find((t) => t.kind === 'audio')?.id ||
+    'track-music';
   const audioClip = createBaseClip({
     id: uid('clip'),
     trackId: audioTrackId,
@@ -497,6 +503,7 @@ export async function applyStoreTemplateToProject(
 
   return {
     ...existing,
+    tracks: ensureStudioTracks(existing.tracks),
     aspectRatio: storeTpl.aspectRatio,
     updatedAt: Date.now(),
     assets: {
