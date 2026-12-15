@@ -3,20 +3,38 @@ import type { FilterPreset } from './presets';
 
 export type EffectStudioCategory =
   | 'All'
+  | 'Trending Effects'
+  | 'Glow Effects'
+  | 'Golden Glow'
+  | 'Body Glow'
+  | 'Neon Glow'
+  | 'Shake Effects'
+  | '3D Effects'
+  | 'Blur Effects'
+  | 'Glitch Effects'
+  | 'RGB Effects'
+  | 'Flash Effects'
+  | 'Velocity Effects'
+  | 'Cinematic Effects'
+  | 'Gaming Effects'
+  | 'Free Fire Effects'
+  | 'Light Effects'
+  | 'Retro & Film'
+  | 'Fire & FX'
+  | 'Artistic'
+  | 'AI Background'
+  | 'Pro';
+
+export type EffectInternalCategory =
+  | EffectStudioCategory
   | 'Trending'
   | 'Free Fire & Gaming'
   | 'Body Glow & Aura'
-  | 'Pro'
   | 'Glow & Neon'
   | 'Glitch & RGB'
   | 'Blur & Lens'
   | 'Motion & 3D'
-  | '3D Effects'
-  | 'Retro & Film'
-  | 'Cinematic'
-  | 'Fire & FX'
-  | 'Artistic'
-  | 'AI Background';
+  | 'Cinematic';
 
 export type RenderEngineMode =
   | 'neonGlow'
@@ -73,7 +91,7 @@ export type RenderEngineMode =
 export interface StudioEffectPreset {
   id: string;
   name: string;
-  category: Exclude<EffectStudioCategory, 'All'>;
+  category: Exclude<EffectInternalCategory, 'All'>;
   description: string;
   engineMode: RenderEngineMode;
   tintHex: string;
@@ -86,20 +104,27 @@ export interface StudioEffectPreset {
 
 export const STUDIO_EFFECT_CATEGORIES: EffectStudioCategory[] = [
   'All',
-  'Trending',
-  'Free Fire & Gaming',
-  'Body Glow & Aura',
-  'Pro',
-  'Glow & Neon',
-  'Glitch & RGB',
-  'Blur & Lens',
-  'Motion & 3D',
+  'Trending Effects',
+  'Glow Effects',
+  'Golden Glow',
+  'Body Glow',
+  'Neon Glow',
+  'Shake Effects',
   '3D Effects',
+  'Blur Effects',
+  'Glitch Effects',
+  'RGB Effects',
+  'Flash Effects',
+  'Velocity Effects',
+  'Cinematic Effects',
+  'Gaming Effects',
+  'Free Fire Effects',
+  'Light Effects',
   'Retro & Film',
-  'Cinematic',
   'Fire & FX',
   'Artistic',
   'AI Background',
+  'Pro',
 ];
 
 const CORE_EFFECTS: StudioEffectPreset[] = [
@@ -159,13 +184,20 @@ const CORE_EFFECTS: StudioEffectPreset[] = [
   { id: 'fx-retro', name: 'Retro', category: 'Retro & Film', description: 'Warm nostalgic 90s CRT analog color', engineMode: 'retroFilm', tintHex: '#F59E0B', secondaryHex: '#7C2D12', speedDefault: 1.0, strengthMult: 1.1, variant: 1 },
   { id: 'fx-cinematic-hdr', name: 'Cinematic HDR', category: 'Cinematic', description: 'High-contrast theatrical HDR clarity', engineMode: 'hdr', tintHex: '#3B82F6', secondaryHex: '#F97316', speedDefault: 1.0, strengthMult: 1.2, variant: 1 },
   { id: 'fx-freeze-frame-fx', name: 'Freeze Frame FX', category: 'Pro', description: 'Crisp shutter-stop flash & slate rim', engineMode: 'freezeHold', tintHex: '#38BDF8', secondaryHex: '#FFFFFF', speedDefault: 1.0, strengthMult: 1.0, variant: 0 },
+
+  // Explicit Golden Glow & Velocity Curated FX
+  { id: 'fx-golden-glow', name: 'Golden Glow Halo', category: 'Golden Glow', description: 'Warm luxury gold highlight bloom & rim glow', engineMode: 'bloom', tintHex: '#FACC15', secondaryHex: '#F97316', speedDefault: 0.9, strengthMult: 1.2, variant: 1, glowPreset: 'golden-glow' },
+  { id: 'fx-golden-sunbeam', name: 'Golden Sunbeam Flare', category: 'Golden Glow', description: 'Radiant golden hour light wash & specular glow', engineMode: 'lightLeak', tintHex: '#FBBF24', secondaryHex: '#FEF08A', speedDefault: 1.0, strengthMult: 1.15, variant: 2, glowPreset: 'golden-glow' },
+  { id: 'fx-amber-aura', name: 'Royal Amber Edge Glow', category: 'Golden Glow', description: 'Rich molten amber silhouette highlight glow', engineMode: 'neonGlow', tintHex: '#F59E0B', secondaryHex: '#EA580C', speedDefault: 1.05, strengthMult: 1.25, variant: 3, glowPreset: 'golden-glow' },
+  { id: 'fx-velocity-ramp', name: 'Velocity Beat Surge', category: 'Velocity Effects', description: 'High-speed radial streak & kinetic zoom whip', engineMode: 'speedLines', tintHex: '#38BDF8', secondaryHex: '#FFFFFF', speedDefault: 1.7, strengthMult: 1.25, variant: 1 },
+  { id: 'fx-velocity-warp', name: 'Velocity Warp Pull', category: 'Velocity Effects', description: 'Turbo center-tunnel velocity zoom blur', engineMode: 'zoomBlur', tintHex: '#22D3EE', secondaryHex: '#6366F1', speedDefault: 1.5, strengthMult: 1.3, variant: 2 },
 ];
 
-// Curated parameter variations bringing total to 108 real working GPU/procedural presets
+// Curated parameter variations bringing total to 108+ real working GPU/procedural presets
 const VARIATION_SPECS: Array<{
   suffix: string;
   baseId: string;
-  category: Exclude<EffectStudioCategory, 'All'>;
+  category: Exclude<EffectInternalCategory, 'All'>;
   tintHex: string;
   secondaryHex: string;
   speedMult: number;
@@ -300,7 +332,7 @@ const GAMING_AND_BODY_EFFECTS: StudioEffectPreset[] = [
 ];
 
 const PROCEDURAL_PACK_SPECS: Array<{
-  category: Exclude<EffectStudioCategory, 'All'>;
+  category: Exclude<EffectInternalCategory, 'All'>;
   modes: RenderEngineMode[];
   names: string[];
   palettes: Array<[string, string]>;
@@ -460,19 +492,109 @@ export const ALL_STUDIO_EFFECTS: StudioEffectPreset[] = [
   ...GENERATED_STUDIO_EFFECTS,
 ];
 
+export function matchesStudioEffectCategory(
+  fx: StudioEffectPreset,
+  category: EffectStudioCategory
+): boolean {
+  if (category === 'All') return true;
+  if (fx.category === category) return true;
+  const hay = `${fx.name} ${fx.description}`.toLowerCase();
+  switch (category) {
+    case 'Trending Effects':
+      return fx.category === 'Trending' || ['flash', 'strobe', 'colorFlash', 'sparkle', 'bloom', 'speedLines'].includes(fx.engineMode);
+    case 'Glow Effects':
+      return (
+        fx.category === 'Glow & Neon' ||
+        fx.category === 'Body Glow & Aura' ||
+        fx.category === 'Golden Glow' ||
+        Boolean(fx.glowPreset) ||
+        ['neonGlow', 'bloom', 'rgbNeon'].includes(fx.engineMode)
+      );
+    case 'Golden Glow':
+      return (
+        fx.glowPreset === 'golden-glow' ||
+        ((hay.includes('gold') || hay.includes('amber') || hay.includes('sunset') || hay.includes('sun')) &&
+          ['neonGlow', 'bloom', 'lightLeak', 'lensFlare', 'sparkle'].includes(fx.engineMode))
+      );
+    case 'Body Glow':
+      return (
+        fx.category === 'Body Glow & Aura' ||
+        hay.includes('body') ||
+        hay.includes('silhouette') ||
+        hay.includes('aura') ||
+        hay.includes('subject halo')
+      );
+    case 'Neon Glow':
+      return (
+        fx.category === 'Glow & Neon' ||
+        fx.engineMode === 'neonGlow' ||
+        fx.engineMode === 'rgbNeon' ||
+        hay.includes('neon')
+      );
+    case 'Shake Effects':
+      return fx.engineMode === 'shake' || fx.engineMode === 'shake3d' || hay.includes('shake');
+    case '3D Effects':
+      return (
+        fx.category === 'Motion & 3D' ||
+        ['zoom3d', 'rotate3d', 'flip3d', 'cameraMove3d', 'depth3d', 'perspective3d', 'object3d', 'shake3d', 'parallax3d'].includes(fx.engineMode)
+      );
+    case 'Blur Effects':
+      return (
+        fx.category === 'Blur & Lens' ||
+        ['motionBlur', 'zoomBlur', 'radialBlur', 'gaussianBlur', 'lensBlur'].includes(fx.engineMode)
+      );
+    case 'Glitch Effects':
+      return fx.engineMode === 'glitch' || fx.category === 'Glitch & RGB' || hay.includes('glitch') || hay.includes('datamosh');
+    case 'RGB Effects':
+      return ['rgbSplit', 'rgbNeon', 'chromatic'].includes(fx.engineMode) || hay.includes('rgb') || hay.includes('chromatic');
+    case 'Flash Effects':
+      return ['flash', 'strobe', 'colorFlash'].includes(fx.engineMode) || hay.includes('flash') || hay.includes('strobe');
+    case 'Velocity Effects':
+      return (
+        ['speedLines', 'zoomBlur', 'motionBlur', 'zoom3d'].includes(fx.engineMode) ||
+        hay.includes('velocity') ||
+        hay.includes('speed') ||
+        hay.includes('rush') ||
+        hay.includes('turbo')
+      );
+    case 'Cinematic Effects':
+      return fx.category === 'Cinematic' || ['cinematic', 'hdr', 'lensFlare', 'lightLeak'].includes(fx.engineMode);
+    case 'Gaming Effects':
+      return (
+        fx.category === 'Free Fire & Gaming' ||
+        ['laser', 'lightning', 'fire', 'speedLines', 'shake', 'rgbSplit'].includes(fx.engineMode)
+      );
+    case 'Free Fire Effects':
+      return fx.category === 'Free Fire & Gaming' || fx.id.startsWith('ff-') || hay.includes('booyah') || hay.includes('headshot');
+    case 'Light Effects':
+      return (
+        ['lensFlare', 'lightLeak', 'bloom', 'sparkle', 'laser', 'flash'].includes(fx.engineMode) ||
+        hay.includes('light') ||
+        hay.includes('flare') ||
+        hay.includes('leak') ||
+        hay.includes('sun')
+      );
+    default:
+      return fx.category.toLowerCase() === category.toLowerCase();
+  }
+}
+
 export const STUDIO_FILTER_CATEGORIES = [
   'All',
   'Cinematic',
-  'Moody',
   'HDR',
-  'Warm',
-  'Cool',
+  'HDR 2',
   'Vintage',
   'Retro',
+  'Moody',
+  'Warm',
+  'Cool',
   'Film',
   'Portrait',
   'Night',
   'Neon',
+  'Gaming',
+  'Color Grading',
   'Black & White',
   'Teal & Orange',
   'Golden Hour',
@@ -485,21 +607,21 @@ export type StudioFilterCategory = (typeof STUDIO_FILTER_CATEGORIES)[number];
 
 export const FILTER_CATEGORY_MATCH: Record<string, StudioFilterCategory[]> = {
   none: ['All'],
-  'teal-orange': ['Cinematic', 'Teal & Orange'],
-  'teal-orange-pro': ['Cinematic', 'Teal & Orange'],
+  'teal-orange': ['Cinematic', 'Teal & Orange', 'Color Grading'],
+  'teal-orange-pro': ['Cinematic', 'Teal & Orange', 'Color Grading'],
   'kodak-portra': ['Film', 'Portrait', 'Warm'],
   'portrait-glow': ['Portrait', 'Warm'],
   'noir-bw': ['Black & White', 'Moody'],
   'silver-leica': ['Black & White', 'Cinematic'],
-  'tokyo-neon': ['Night', 'Neon', 'Moody'],
+  'tokyo-neon': ['Night', 'Neon', 'Moody', 'Gaming'],
   'warm-golden': ['Warm', 'Golden Hour'],
   'sunset-amber': ['Golden Hour', 'Warm'],
   'matte-film': ['Film', 'Moody'],
   'arctic-crisp': ['Cool'],
   'vintage-78': ['Vintage', 'Retro', 'Film'],
-  'vivid-pop': ['HDR'],
-  'hdr-pro': ['HDR'],
-  'hdr-neon': ['HDR', 'Night', 'Neon'],
+  'vivid-pop': ['HDR', 'HDR 2', 'Gaming'],
+  'hdr-pro': ['HDR', 'HDR 2'],
+  'hdr-neon': ['HDR', 'HDR 2', 'Night', 'Neon', 'Gaming'],
   'moody-slate': ['Moody', 'Dark Aesthetic'],
   'dark-aesthetic': ['Dark Aesthetic', 'Moody'],
   'midnight-violet': ['Dark Aesthetic', 'Night'],
@@ -507,12 +629,13 @@ export const FILTER_CATEGORY_MATCH: Record<string, StudioFilterCategory[]> = {
 
 const PRESET_TO_STUDIO_CAT: Record<string, StudioFilterCategory[]> = {
   Clean: ['All'],
-  Cinema: ['Cinematic'],
-  Cinematic: ['Cinematic'],
+  Cinema: ['Cinematic', 'Color Grading'],
+  Cinematic: ['Cinematic', 'Color Grading'],
   Mood: ['Moody'],
   Moody: ['Moody'],
-  Vivid: ['HDR'],
+  Vivid: ['HDR', 'HDR 2'],
   HDR: ['HDR'],
+  'HDR 2': ['HDR 2', 'HDR'],
   Vintage: ['Vintage', 'Retro'],
   Retro: ['Retro', 'Vintage'],
   Warm: ['Warm'],
@@ -521,8 +644,10 @@ const PRESET_TO_STUDIO_CAT: Record<string, StudioFilterCategory[]> = {
   Portrait: ['Portrait'],
   Night: ['Night'],
   Neon: ['Neon', 'Night'],
+  Gaming: ['Gaming', 'Neon', 'HDR'],
+  'Color Grading': ['Color Grading', 'Cinematic'],
   'Black & White': ['Black & White'],
-  'Teal & Orange': ['Teal & Orange', 'Cinematic'],
+  'Teal & Orange': ['Teal & Orange', 'Cinematic', 'Color Grading'],
   'Golden Hour': ['Golden Hour', 'Warm'],
   'Dark Aesthetic': ['Dark Aesthetic', 'Moody'],
 };

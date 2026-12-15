@@ -27,6 +27,7 @@ export interface FilterPreset {
     | 'Mood'
     | 'Vivid'
     | 'HDR'
+    | 'HDR 2'
     | 'Warm'
     | 'Cool'
     | 'Vintage'
@@ -34,6 +35,8 @@ export interface FilterPreset {
     | 'Portrait'
     | 'Night'
     | 'Neon'
+    | 'Gaming'
+    | 'Color Grading'
     | 'Black & White'
     | 'Teal & Orange'
     | 'Golden Hour'
@@ -757,6 +760,42 @@ export const FILTER_PRESETS: FilterPreset[] = [
           ['#1E3A8A', '#020617', '#1D4ED8'],
         ],
         base: { exposure: -12, contrast: 26, saturation: -24, vignette: 40 },
+      },
+      {
+        cat: 'HDR 2',
+        prefix: 'hdr2x',
+        names: ['HDR 2 Crisp', 'HDR 2 Ultra', 'HDR 2 Gold', 'HDR 2 Highlight', 'HDR 2 Micro', 'HDR 2 Dynamic', 'HDR 2 Punch', 'HDR 2 Skyline', 'HDR 2 Vivid', 'HDR 2 Studio'],
+        palettes: [
+          ['#38BDF8', '#0F172A', '#22D3EE'],
+          ['#F59E0B', '#18181B', '#FBBF24'],
+          ['#10B981', '#064E3B', '#34D399'],
+        ],
+        css: 'contrast(1.22) saturate(1.3) brightness(1.04)',
+        base: { contrast: 26, clarity: 42, sharpen: 38, vibrance: 32, highlights: -14, shadows: 18 },
+      },
+      {
+        cat: 'Gaming',
+        prefix: 'gamx',
+        names: ['Booyah Vivid', 'FF Sharp', 'Clutch Cyan', 'Headshot Red', 'Cyber Arena', 'HUD Clarity', 'Esports Crisp', 'Victory Neon', 'Ultra Montage', 'Rank Boost'],
+        palettes: [
+          ['#EF4444', '#18181B', '#FACC15'],
+          ['#06B6D4', '#0F172A', '#3B82F6'],
+          ['#A855F7', '#1E1B4B', '#EC4899'],
+        ],
+        css: 'contrast(1.2) saturate(1.36)',
+        base: { contrast: 24, saturation: 28, vibrance: 30, sharpen: 34, clarity: 32 },
+      },
+      {
+        cat: 'Color Grading',
+        prefix: 'grdx',
+        names: ['ARRI LogC', 'Rec709 Master', 'RED Dragon', 'Sony SLog3', 'DaVinci Teal', 'Kodak 2383', 'BLEACH 709', 'Cineon Print', 'Commercial LUT', 'Studio Balance'],
+        palettes: [
+          ['#0D9488', '#F97316', '#38BDF8'],
+          ['#F59E0B', '#334155', '#E2E8F0'],
+          ['#6366F1', '#1E293B', '#A855F7'],
+        ],
+        css: 'contrast(1.12) saturate(1.14)',
+        base: { contrast: 16, highlights: -10, shadows: 10, clarity: 14, vibrance: 16 },
       },
     ];
 

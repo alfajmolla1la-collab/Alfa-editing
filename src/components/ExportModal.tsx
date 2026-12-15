@@ -397,7 +397,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 </div>
               </div>
 
-              {/* Resolution Selection (720p, 1080p, 2K, 4K) */}
+              {/* Resolution Selection (Original, 720p, 1080p, 2K, 4K) */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-zinc-300 font-medium">Resolution</span>
@@ -414,12 +414,32 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     }}
                     className="text-[11px] text-zinc-400 hover:text-white underline-offset-2 hover:underline cursor-pointer"
                   >
-                    {showCustomRes ? 'Standard Presets' : 'Original / Custom'}
+                    {showCustomRes ? 'Standard Presets' : 'Custom Pixels'}
                   </button>
                 </div>
 
                 {!showCustomRes ? (
-                  <div className="grid grid-cols-4 gap-2">
+                  <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSettings((s) => ({
+                          ...s,
+                          resolution: 'original',
+                          bitrateMbps: 24,
+                        }))
+                      }
+                      className={`min-h-[54px] px-2 py-2 rounded-2xl border text-center transition-colors cursor-pointer ${
+                        settings.resolution === 'original'
+                          ? 'bg-cyan-400/15 border-cyan-400 text-white'
+                          : 'bg-[#12141C] border-zinc-800/90 text-zinc-300 hover:border-zinc-700'
+                      }`}
+                    >
+                      <div className="text-xs font-semibold whitespace-nowrap">Original</div>
+                      <div className="text-[10px] text-zinc-400 font-mono tabular-nums whitespace-nowrap">
+                        {primarySourceAsset?.width || 1080}×{primarySourceAsset?.height || 1920}
+                      </div>
+                    </button>
                     {PRIMARY_RESOLUTIONS.map((res) => {
                       const unsupported4k = res.id === '4k' && capabilities && !capabilities.supports4k;
                       const unsupported2k = res.id === '2k' && capabilities && !capabilities.supports2k;

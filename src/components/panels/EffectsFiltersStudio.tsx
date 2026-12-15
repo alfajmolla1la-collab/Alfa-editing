@@ -25,6 +25,7 @@ import {
 import {
   ALL_STUDIO_EFFECTS,
   EffectStudioCategory,
+  matchesStudioEffectCategory,
   matchesStudioFilterCategory,
   STUDIO_EFFECT_CATEGORIES,
   STUDIO_FILTER_CATEGORIES,
@@ -153,6 +154,7 @@ export const EffectsFiltersStudio: React.FC<EffectsFiltersStudioProps> = ({
   const [filtersLimit, setFiltersLimit] = useState(48);
 
   const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
+  const [favoriteFilterIds, setFavoriteFilterIds] = useState<string[]>([]);
   const [recentIds, setRecentIds] = useState<string[]>([]);
   const [downloadedIds, setDownloadedIds] = useState<string[]>([]);
   const [downloadingMap, setDownloadingMap] = useState<Record<string, number>>({});
@@ -185,6 +187,7 @@ export const EffectsFiltersStudio: React.FC<EffectsFiltersStudioProps> = ({
   // Load persisted favorites, recent effects, offline-downloaded effects, custom filters & LUTs
   useEffect(() => {
     getKV<string[]>('fx_favorites', ['fx-neon-glow', 'fx-glitch', 'fx-cinematic']).then(setFavoriteIds);
+    getKV<string[]>('flt_favorites', ['teal-orange', 'hdr-pro']).then(setFavoriteFilterIds);
     getKV<string[]>('fx_recent', []).then(setRecentIds);
     getKV<string[]>('fx_downloaded', ['fx-neon-glow', 'fx-rgb-split', 'fx-glitch', 'fx-vhs', 'fx-cinematic']).then(
       setDownloadedIds
@@ -291,6 +294,14 @@ export const EffectsFiltersStudio: React.FC<EffectsFiltersStudioProps> = ({
       : [id, ...favoriteIds];
     setFavoriteIds(next);
     await setKV('fx_favorites', next).catch(() => {});
+  };
+
+  const toggleFilterFavorite = async (id: string) => {
+    const next = favoriteFilterIds.includes(id)
+      ? favoriteFilterIds.filter((x) => x !== id)
+      : [id, ...favoriteFilterIds];
+    setFavoriteFilterIds(next);
+    await setKV('flt_favorites', next).catch(() => {});
   };
 
   const handleDownloadEffect = (preset: StudioEffectPreset) => {
@@ -506,7 +517,7 @@ export const EffectsFiltersStudio: React.FC<EffectsFiltersStudioProps> = ({
   const visibleEffects = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return ALL_STUDIO_EFFECTS.filter((fx) => {
-      const catOk = effectCategory === 'All' || fx.category === effectCategory;
+      const catOk = matchesStudioEffectCategory(fx, effectCategory);
       const searchOk =
         !q ||
         fx.name.toLowerCase().includes(q) ||
@@ -1436,54 +1447,80 @@ export const EffectsFiltersStudio: React.FC<EffectsFiltersStudioProps> = ({
                         targetMode === 'layer' && activeEffectLayerClip
                           ? activeEffectLayerClip.effectLayer?.filterId === f.id
                           : targetVisualClip?.filterId === f.id;
-                      return (
-                        <button
-                          key={f.id}
-                          type="button"
-                          onClick={() => {
-                            if (targetMode === 'layer' && activeEffectLayerClip) {
-                              onUpdateClip(
-                                activeEffectLayerClip.id,
-                                (c) => ({
-                                  ...c,
-                                  name: `Filter · ${f.name}`,
-                                  filterId: f.id,
-                                  effectLayer: {
-                                    ...(c.effectLayer ?? {
-                                      presetId: 'none',
-                                      intensity: 80,
-                                      speed: 1,
-                                      blurRadius: 0,
-                                      glowIntensity: 0,
-                                      intensityKeyframes: [],
-                                    }),
-                                    filterId: f.id,
-                                    filterIntensity: c.effectLayer?.filterIntensity ?? 100,
-                                  },
+                      const isFav = favoriteFilterIds.includes(f.id);
+                      const applyFilter = () => {
+                        if (targetMode === 'layer' && activeEffectLayerClip) {
+                          onUpdateClip(
+                            activeEffectLayerClip.id,
+                            (c) => ({
+                              ...c,
+                              name: `Filter · ${f.name}`,
+                              filterId: f.id,
+                              effectLayer: {
+                                ...(c.effectLayer ?? {
+                                  presetId: 'none',
+                                  intensity: 80,
+                                  speed: 1,
+                                  blurRadius: 0,
+                                  glowIntensity: 0,
+                                  intensityKeyframes: [],
                                 }),
-                                true
-                              );
-                              notify(`Updated layer filter to ${f.name}`);
-                            } else if (targetMode === 'layer' && onAddFilterLayerClip) {
-                              const newId = onAddFilterLayerClip(f.id, f.name, 100);
-                              onSelectClip(newId);
-                              notify(`Added "${f.name}" Filter Layer`);
-                            } else if (targetVisualClip) {
-                              onUpdateClip(targetVisualClip.id, (c) => ({ ...c, filterId: f.id }), true);
-                            }
-                          }}
-                          className={`rounded-2xl overflow-hidden border text-left transition-all cursor-pointer ${
+                                filterId: f.id,
+                                filterIntensity: c.effectLayer?.filterIntensity ?? 100,
+                              },
+                            }),
+                            true
+                          );
+                          notify(`Updated layer filter to ${f.name}`);
+                        } else if (targetMode === 'layer' && onAddFilterLayerClip) {
+                          const newId = onAddFilterLayerClip(f.id, f.name, 100);
+                          onSelectClip(newId);
+                          notify(`Added "${f.name}" Filter Layer`);
+                        } else if (targetVisualClip) {
+                          onUpdateClip(targetVisualClip.id, (c) => ({ ...c, filterId: f.id }), true);
+                        }
+                      };
+                      return (
+                        <div
+                          key={f.id}
+                          className={`rounded-2xl overflow-hidden border text-left transition-all ${
                             active
                               ? 'border-cyan-400 ring-2 ring-cyan-500/35'
                               : 'border-zinc-800 hover:border-zinc-600'
                           } bg-[#111219]`}
                         >
-                          <div className="h-16 w-full" style={{ background: f.previewGradient }} />
-                          <div className="p-2.5">
+                          <div className="relative h-16 w-full">
+                            <button
+                              type="button"
+                              onClick={applyFilter}
+                              aria-label={`Apply filter ${f.name}`}
+                              className="block w-full h-full cursor-pointer"
+                              style={{ background: f.previewGradient }}
+                            />
+                            {f.id !== 'none' && (
+                              <button
+                                type="button"
+                                onClick={() => toggleFilterFavorite(f.id)}
+                                aria-label="Favorite Filter"
+                                className="absolute top-1.5 right-1.5 w-7 h-7 rounded-lg bg-black/55 backdrop-blur-sm flex items-center justify-center cursor-pointer z-10"
+                              >
+                                <Heart
+                                  className={`w-3.5 h-3.5 ${
+                                    isFav ? 'text-rose-500 fill-rose-500' : 'text-zinc-200'
+                                  }`}
+                                />
+                              </button>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={applyFilter}
+                            className="w-full p-2.5 text-left cursor-pointer"
+                          >
                             <div className="text-xs font-semibold text-white truncate">{f.name}</div>
                             <div className="text-[10px] text-zinc-400">{f.category}</div>
-                          </div>
-                        </button>
+                          </button>
+                        </div>
                       );
                     })}
                   </div>
@@ -1652,7 +1689,7 @@ export const EffectsFiltersStudio: React.FC<EffectsFiltersStudioProps> = ({
                     }}
                   />
                   <AdjustSlider
-                    label="Animation Speed"
+                    label="Effect Speed"
                     value={currentSpeed}
                     min={0.2}
                     max={3.0}
@@ -1873,6 +1910,58 @@ export const EffectsFiltersStudio: React.FC<EffectsFiltersStudioProps> = ({
                               type="button"
                               onClick={() => handleApplyEffect(fx)}
                               className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-purple-600 to-blue-600 text-[11px] font-semibold text-white shrink-0 cursor-pointer"
+                            >
+                              Apply
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <div className="text-xs font-semibold text-white">
+                  Favorited Filters ({favoriteFilterIds.length})
+                </div>
+                {favoriteFilterIds.length === 0 ? (
+                  <div className="p-4 rounded-xl bg-[#12131A] border border-zinc-800 text-xs text-zinc-400">
+                    Tap the heart icon on any filter card to bookmark it here.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    {favoriteFilterIds.map((fid) => {
+                      const flt = FILTER_PRESETS.find((x) => x.id === fid);
+                      if (!flt) return null;
+                      return (
+                        <div
+                          key={flt.id}
+                          className="rounded-xl overflow-hidden bg-[#111219] border border-zinc-800 flex flex-col"
+                        >
+                          <div
+                            className="h-16 w-full relative"
+                            style={{ background: flt.previewGradient }}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => toggleFilterFavorite(flt.id)}
+                              className="absolute top-1.5 right-1.5 w-7 h-7 rounded-lg bg-black/60 flex items-center justify-center cursor-pointer"
+                            >
+                              <Heart className="w-3.5 h-3.5 text-rose-500 fill-rose-500" />
+                            </button>
+                          </div>
+                          <div className="p-2 flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-white truncate">{flt.name}</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (targetVisualClip) {
+                                  onUpdateClip(targetVisualClip.id, (c) => ({ ...c, filterId: flt.id }), true);
+                                  notify(`Applied "${flt.name}" filter`);
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-cyan-500 text-zinc-950 text-[11px] font-bold shrink-0 cursor-pointer"
                             >
                               Apply
                             </button>
