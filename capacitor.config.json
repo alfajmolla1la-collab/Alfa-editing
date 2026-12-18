@@ -1,13 +1,13 @@
 {
   "appId": "com.alfa.editorpro",
-  "appName": "ALFA GAMING HUB",
+  "appName": "ALFA VIDEO PRO",
   "webDir": "dist",
   "server": {
     "androidScheme": "https"
   },
   "android": {
     "allowMixedContent": true,
-    "backgroundColor": "#05070A",
+    "backgroundColor": "#0C0D12",
     "captureInput": true,
     "webContentsDebuggingEnabled": false
   }

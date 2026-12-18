@@ -1,15 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
-export interface DeviceExportCapabilities {
-  supportsH265: boolean;
-  supports4k: boolean;
-  supports2k: boolean;
-  supports60fps: boolean;
-  supportsSmartHdr: boolean;
-  isNativeAndroid: boolean;
-  galleryFolder: string;
-}
-
 export interface GallerySaveResult {
   savedToNativeGallery: boolean;
   contentUri?: string;
@@ -20,16 +10,13 @@ export interface GallerySaveResult {
 
 interface AlfaExportPluginInterface {
   getCapabilities(): Promise<{
-    supportsH265: boolean;
-    supports4k: boolean;
-    supports2k: boolean;
-    supports60fps: boolean;
-    supportsSmartHdr: boolean;
+    supportsPip?: boolean;
     androidApi: number;
     galleryFolder: string;
   }>;
+  enterPictureInPicture(): Promise<{ entered: boolean }>;
   setKeepScreenOn(opts: { active: boolean }): Promise<void>;
-  beginTempExport(opts: { fileName: string }): Promise<{ sessionId: string }>;
+  beginTempExport(opts: { fileName: string; mediaKind?: 'video' | 'audio' }): Promise<{ sessionId: string }>;
   appendTempChunk(opts: { sessionId: string; base64Data: string }): Promise<void>;
   abortTempExport(opts: { sessionId: string }): Promise<void>;
   commitTempExport(opts: {
@@ -42,18 +29,8 @@ interface AlfaExportPluginInterface {
     relativePath: string;
     sizeBytes: number;
   }>;
-  saveImageToGallery(opts: {
-    base64Data: string;
-    fileName: string;
-    mimeType: string;
-  }): Promise<{
-    contentUri: string;
-    fileName: string;
-    relativePath: string;
-    sizeBytes: number;
-  }>;
-  playExportedVideo(opts: { contentUri: string }): Promise<void>;
-  shareExportedVideo(opts: { contentUri: string; title: string }): Promise<void>;
+  playExportedVideo(opts: { contentUri: string; mimeType?: string }): Promise<void>;
+  shareExportedVideo(opts: { contentUri: string; title: string; mimeType?: string }): Promise<void>;
 }
 
 const AlfaExport = registerPlugin<AlfaExportPluginInterface>('AlfaExport');
@@ -66,82 +43,13 @@ export function isNativeAndroidPlatform(): boolean {
   }
 }
 
-async function probeWebCodecSupport(
-  codecs: string[],
-  width: number,
-  height: number,
-  fps: number,
-  bitrate: number
-): Promise<boolean> {
-  if (typeof VideoEncoder === 'undefined') return false;
-  for (const codec of codecs) {
-    try {
-      const res = await VideoEncoder.isConfigSupported({
-        codec,
-        width,
-        height,
-        framerate: fps,
-        bitrate,
-        hardwareAcceleration: 'no-preference',
-      });
-      if (res.supported) return true;
-    } catch {
-      // try next candidate
-    }
-  }
-  return false;
-}
-
-export async function getDeviceExportCapabilities(): Promise<DeviceExportCapabilities> {
-  if (isNativeAndroidPlatform()) {
-    try {
-      const caps = await AlfaExport.getCapabilities();
-      return {
-        supportsH265: Boolean(caps.supportsH265),
-        supports4k: Boolean(caps.supports4k),
-        supports2k: Boolean(caps.supports2k),
-        supports60fps: Boolean(caps.supports60fps),
-        supportsSmartHdr: Boolean(caps.supportsSmartHdr),
-        isNativeAndroid: true,
-        galleryFolder: caps.galleryFolder || 'Movies/ALFA Editor',
-      };
-    } catch {
-      return {
-        supportsH265: false,
-        supports4k: false,
-        supports2k: true,
-        supports60fps: true,
-        supportsSmartHdr: true,
-        isNativeAndroid: true,
-        galleryFolder: 'Movies/ALFA Editor',
-      };
-    }
-  }
-
-  const [supportsH265, supports4k, supports2k, supports60fps] = await Promise.all([
-    probeWebCodecSupport(['hev1.1.6.L120.90', 'hvc1.1.6.L120.90'], 1920, 1080, 30, 12_000_000),
-    probeWebCodecSupport(['avc1.640034', 'avc1.640033'], 3840, 2160, 30, 35_000_000),
-    probeWebCodecSupport(['avc1.640033', 'avc1.4d002a'], 2560, 1440, 30, 22_000_000),
-    probeWebCodecSupport(['avc1.64002a', 'avc1.4d002a'], 1920, 1080, 60, 16_000_000),
-  ]);
-
-  return {
-    supportsH265,
-    supports4k,
-    supports2k: supports2k || typeof VideoEncoder === 'undefined',
-    supports60fps: supports60fps || typeof VideoEncoder === 'undefined',
-    supportsSmartHdr: true,
-    isNativeAndroid: false,
-    galleryFolder: 'Movies/ALFA Editor',
-  };
-}
-
-export async function setExportKeepScreenOn(active: boolean): Promise<void> {
-  if (!isNativeAndroidPlatform()) return;
+export async function enterNativePictureInPicture(): Promise<boolean> {
+  if (!isNativeAndroidPlatform()) return false;
   try {
-    await AlfaExport.setKeepScreenOn({ active });
+    const res = await AlfaExport.enterPictureInPicture();
+    return Boolean(res.entered);
   } catch {
-    // ignore
+    return false;
   }
 }
 
@@ -156,36 +64,30 @@ function uint8ArrayToBase64(bytes: Uint8Array): string {
 }
 
 /**
- * Streams a finalized MP4 blob directly into Android MediaStore (Movies/ALFA Editor)
- * in safe 512 KB chunks so 6GB RAM devices never hit WebView memory spikes or write partial files.
+ * Saves a legal downloaded video or audio Blob directly to Android MediaStore
+ * (Movies/ALFA Video Pro or Music/ALFA Video Pro) in 512KB chunks, or triggers browser download on web.
  */
-export async function saveMp4ToGalleryNative(
+export async function saveMediaBlobToDevice(
   blob: Blob,
   fileName: string,
-  onChunkProgress?: (pct: number) => void
+  mimeType: string,
+  mediaKind: 'video' | 'audio'
 ): Promise<GallerySaveResult> {
   if (isNativeAndroidPlatform()) {
-    const { sessionId } = await AlfaExport.beginTempExport({ fileName });
+    const { sessionId } = await AlfaExport.beginTempExport({ fileName, mediaKind });
     try {
       const chunkSize = 512 * 1024;
-      const total = Math.max(1, blob.size);
       let offset = 0;
-
       while (offset < blob.size) {
         const end = Math.min(offset + chunkSize, blob.size);
         const buf = await blob.slice(offset, end).arrayBuffer();
-        const base64Data = uint8ArrayToBase64(new Uint8Array(buf));
-        await AlfaExport.appendTempChunk({ sessionId, base64Data });
+        await AlfaExport.appendTempChunk({
+          sessionId,
+          base64Data: uint8ArrayToBase64(new Uint8Array(buf)),
+        });
         offset = end;
-        onChunkProgress?.(Math.min(99, Math.round((offset / total) * 100)));
       }
-
-      const saved = await AlfaExport.commitTempExport({
-        sessionId,
-        fileName,
-        mimeType: 'video/mp4',
-      });
-      onChunkProgress?.(100);
+      const saved = await AlfaExport.commitTempExport({ sessionId, fileName, mimeType });
       return {
         savedToNativeGallery: true,
         contentUri: saved.contentUri,
@@ -199,55 +101,6 @@ export async function saveMp4ToGalleryNative(
     }
   }
 
-  // Web / PWA fallback: trigger browser download so user gets completed MP4 immediately
-  const url = URL.createObjectURL(blob);
-  try {
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = fileName;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-  } finally {
-    setTimeout(() => URL.revokeObjectURL(url), 4000);
-  }
-  onChunkProgress?.(100);
-  return {
-    savedToNativeGallery: false,
-    fileName,
-    relativePath: `Downloads/${fileName}`,
-    sizeBytes: blob.size,
-  };
-}
-
-export async function openGalleryVideoNative(contentUri: string): Promise<boolean> {
-  if (!isNativeAndroidPlatform() || !contentUri) return false;
-  try {
-    await AlfaExport.playExportedVideo({ contentUri });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export async function saveImageToGalleryNative(
-  blob: Blob,
-  fileName: string,
-  mimeType = 'image/jpeg'
-): Promise<GallerySaveResult> {
-  if (isNativeAndroidPlatform()) {
-    const buf = await blob.arrayBuffer();
-    const base64Data = uint8ArrayToBase64(new Uint8Array(buf));
-    const saved = await AlfaExport.saveImageToGallery({ base64Data, fileName, mimeType });
-    return {
-      savedToNativeGallery: true,
-      contentUri: saved.contentUri,
-      fileName: saved.fileName,
-      relativePath: saved.relativePath,
-      sizeBytes: saved.sizeBytes,
-    };
-  }
-
   const url = URL.createObjectURL(blob);
   try {
     const a = document.createElement('a');
@@ -267,29 +120,30 @@ export async function saveImageToGalleryNative(
   };
 }
 
-export async function shareGalleryVideoNative(
+export async function shareMediaNative(
   blob: Blob,
   fileName: string,
   title: string,
+  mimeType: string,
   contentUri?: string
 ): Promise<'native' | 'web-share' | 'download'> {
   if (isNativeAndroidPlatform() && contentUri) {
     try {
-      await AlfaExport.shareExportedVideo({ contentUri, title });
+      await AlfaExport.shareExportedVideo({ contentUri, title, mimeType });
       return 'native';
     } catch {
-      // fall through
+      // fallback to web share / download
     }
   }
 
   if (typeof navigator.share === 'function') {
     try {
-      const file = new File([blob], fileName, { type: 'video/mp4' });
+      const file = new File([blob], fileName, { type: mimeType });
       if (!navigator.canShare || navigator.canShare({ files: [file] })) {
         await navigator.share({
           files: [file],
           title,
-          text: 'Shared from ALFA GAMING HUB',
+          text: 'Shared from ALFA VIDEO PRO',
         });
         return 'web-share';
       }

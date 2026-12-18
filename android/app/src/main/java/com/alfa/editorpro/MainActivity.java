@@ -29,6 +29,7 @@ public class MainActivity extends BridgeActivity {
             settings.setMediaPlaybackRequiresUserGesture(false);
             settings.setAllowFileAccess(true);
             settings.setAllowContentAccess(true);
+            settings.setDomStorageEnabled(true);
         }
     }
 
@@ -36,12 +37,11 @@ public class MainActivity extends BridgeActivity {
         List<String> needed = new ArrayList<>();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             addIfMissing(needed, Manifest.permission.READ_MEDIA_VIDEO);
-            addIfMissing(needed, Manifest.permission.READ_MEDIA_IMAGES);
             addIfMissing(needed, Manifest.permission.READ_MEDIA_AUDIO);
+            addIfMissing(needed, Manifest.permission.READ_MEDIA_IMAGES);
         } else {
             addIfMissing(needed, Manifest.permission.READ_EXTERNAL_STORAGE);
         }
-        addIfMissing(needed, Manifest.permission.RECORD_AUDIO);
 
         if (!needed.isEmpty()) {
             ActivityCompat.requestPermissions(

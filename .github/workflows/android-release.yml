@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   android-release:
-    name: Build & Publish ALFA GAMING HUB Android Release
+    name: Build & Publish ALFA VIDEO PRO Android Release
     runs-on: ubuntu-latest
 
     steps:
@@ -83,7 +83,7 @@ jobs:
               -alias "alfa-editor-pro" \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -storepass "$CI_PASS" -keypass "$CI_PASS" \
-              -dname "CN=ALFA GAMING HUB, OU=Mobile, O=ALFA Studio, L=Kolkata, ST=WB, C=IN"
+              -dname "CN=ALFA VIDEO PRO, OU=Mobile, O=ALFA Studio, L=Kolkata, ST=WB, C=IN"
             echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
             echo "ANDROID_KEYSTORE_PASSWORD=$CI_PASS" >> "$GITHUB_ENV"
             echo "ANDROID_KEY_ALIAS=alfa-editor-pro" >> "$GITHUB_ENV"
@@ -111,34 +111,34 @@ jobs:
             "$APKSIGNER" verify --verbose "$APK_SRC"
           fi
 
-          TAG_VER="v2.0.${{ github.run_number }}"
-          cp "$APK_SRC" "release-outputs/ALFA-GAMING-HUB-${TAG_VER}.apk"
-          cp "$AAB_SRC" "release-outputs/ALFA-GAMING-HUB-${TAG_VER}.aab"
+          TAG_VER="v3.0.${{ github.run_number }}"
+          cp "$APK_SRC" "release-outputs/ALFA-VIDEO-PRO-${TAG_VER}.apk"
+          cp "$AAB_SRC" "release-outputs/ALFA-VIDEO-PRO-${TAG_VER}.aab"
           ls -lh release-outputs/
 
       - name: Upload APK & AAB Workflow Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: alfa-gaming-hub-android-${{ github.run_number }}
+          name: alfa-video-pro-android-${{ github.run_number }}
           path: release-outputs/*
           retention-days: 90
 
       - name: Publish GitHub Release (APK & AAB)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.${{ github.run_number }}
-          name: ALFA GAMING HUB v2.0.${{ github.run_number }}
+          tag_name: v3.0.${{ github.run_number }}
+          name: ALFA VIDEO PRO v3.0.${{ github.run_number }}
           draft: false
           prerelease: false
           body: |
-            ## ALFA GAMING HUB Android Release (v2.0.${{ github.run_number }})
+            ## ALFA VIDEO PRO Android Release (v3.0.${{ github.run_number }})
 
-            - **Direct Android Install:** Download `ALFA-GAMING-HUB-v2.0.${{ github.run_number }}.apk`
-            - **Google Play Store Bundle:** `ALFA-GAMING-HUB-v2.0.${{ github.run_number }}.aab`
+            - **Direct Android Install:** Download `ALFA-VIDEO-PRO-v3.0.${{ github.run_number }}.apk`
+            - **Google Play Store Bundle:** `ALFA-VIDEO-PRO-v3.0.${{ github.run_number }}.aab`
             - **Package ID:** `com.alfa.editorpro`
             - **Signing Mode:** `${{ env.SIGNING_MODE }}`
           files: |
-            release-outputs/ALFA-GAMING-HUB-v2.0.${{ github.run_number }}.apk
-            release-outputs/ALFA-GAMING-HUB-v2.0.${{ github.run_number }}.aab
+            release-outputs/ALFA-VIDEO-PRO-v3.0.${{ github.run_number }}.apk
+            release-outputs/ALFA-VIDEO-PRO-v3.0.${{ github.run_number }}.aab
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

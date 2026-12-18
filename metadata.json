@@ -1,6 +1,6 @@
 {
-  "name": "ALFA GAMING HUB",
-  "description": "Mobile gaming companion for Free Fire & Free Fire MAX guides, sensitivity & DPI calculator, custom HUD studio, device FPS optimization, official game library, esports news, videos, wallpapers, and tournaments.",
-  "requestFramePermissions": ["microphone"],
+  "name": "ALFA VIDEO PRO",
+  "description": "ALFA VIDEO PRO — Authorized YouTube discovery and streaming, legal open-license video download manager with pause/resume, offline media library, and background music player.",
+  "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

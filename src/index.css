@@ -7,17 +7,11 @@
     --font-display: 'Outfit', system-ui, sans-serif;
     --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', monospace;
-    --alfa-bg: #05070A;
-    --alfa-surface: #0D1117;
-    --alfa-neon: #00FF87;
-    --alfa-blue: #00C2FF;
   }
 
   html,
   body {
     font-family: var(--font-sans);
-    background-color: #05070A;
-    color: #F4F4F5;
     -webkit-tap-highlight-color: transparent;
     overscroll-behavior-y: contain;
   }
@@ -32,68 +26,67 @@
   }
 }
 
-/* Gaming Hub sleek dark scrollbars */
+/* Clean custom scrollbars for dark & light surfaces */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #080B10;
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #1F2937;
+  background: rgba(113, 113, 122, 0.45);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #00C2FF;
+  background: #e11d48;
 }
 
-/* Precision gaming range slider (Neon Green + Gaming Blue accent) */
-input[type='range'].studio-slider {
+/* Precision seek & volume slider */
+input[type='range'].media-slider {
   -webkit-appearance: none;
   appearance: none;
   background: transparent;
   cursor: pointer;
 }
 
-input[type='range'].studio-slider::-webkit-slider-runnable-track {
+input[type='range'].media-slider::-webkit-slider-runnable-track {
   height: 5px;
   border-radius: 9999px;
-  background: #1B2330;
+  background: rgba(113, 113, 122, 0.35);
 }
 
-input[type='range'].studio-slider::-webkit-slider-thumb {
+input[type='range'].media-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  height: 18px;
-  width: 18px;
+  height: 15px;
+  width: 15px;
   border-radius: 9999px;
-  background: linear-gradient(135deg, #00FF87, #00C2FF);
-  border: 2px solid #05070A;
-  margin-top: -6.5px;
-  box-shadow: 0 0 10px rgba(0, 255, 135, 0.45);
+  background: #e11d48;
+  border: 2px solid #ffffff;
+  margin-top: -5px;
   transition: transform 0.14s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-input[type='range'].studio-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.14);
+input[type='range'].media-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.18);
 }
 
-input[type='range'].studio-slider::-moz-range-track {
+input[type='range'].media-slider::-moz-range-track {
   height: 5px;
   border-radius: 9999px;
-  background: #1B2330;
+  background: rgba(113, 113, 122, 0.35);
 }
 
-input[type='range'].studio-slider::-moz-range-thumb {
-  height: 18px;
-  width: 18px;
+input[type='range'].media-slider::-moz-range-thumb {
+  height: 15px;
+  width: 15px;
   border-radius: 9999px;
-  background: #00FF87;
-  border: 2px solid #05070A;
+  background: #e11d48;
+  border: 2px solid #ffffff;
 }
 
 .no-scrollbar::-webkit-scrollbar {
