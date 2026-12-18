@@ -1,10 +1,41 @@
 import { AspectRatio, CustomLut, Project } from '../types/editor';
+import {
+  CustomHudLayout,
+  GamerProfile,
+  GamingFavorites,
+  SensitivityPreset,
+} from '../types/gaming';
 
 const DB_NAME = 'alfa_editor_pro_db';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const STORE_PROJECTS = 'projects';
 const STORE_BLOBS = 'mediaBlobs';
 const STORE_KV = 'storeMeta';
+const STORE_GAMING_PROFILES = 'gamingProfiles';
+
+export const DEFAULT_GAMER_PROFILE: GamerProfile = {
+  uid: 'ALFA-104829',
+  ign: 'ALFA_PLAYER',
+  email: '',
+  favoriteGame: 'Free Fire MAX',
+  region: 'India / Global',
+  deviceModel: 'Android 120Hz Gaming Device',
+  ramGb: 8,
+  refreshRateHz: 120,
+  tierRank: 'Heroic',
+  signedIn: true,
+  updatedAt: Date.now(),
+};
+
+export const DEFAULT_GAMING_FAVORITES: GamingFavorites = {
+  guideIds: ['guide-one-tap-m1887', 'guide-dpi-safe'],
+  gameIds: ['game-freefire-max', 'game-freefire'],
+  sensitivityIds: [],
+  hudIds: ['hud-4-finger-pro'],
+  wallpaperIds: ['wp-cyber-striker'],
+  newsIds: [],
+  videoIds: [],
+};
 
 export interface SavedCustomFilter {
   id: string;
@@ -56,6 +87,9 @@ function openDatabase(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(STORE_KV)) {
         db.createObjectStore(STORE_KV, { keyPath: 'key' });
+      }
+      if (!db.objectStoreNames.contains(STORE_GAMING_PROFILES)) {
+        db.createObjectStore(STORE_GAMING_PROFILES, { keyPath: 'uid' });
       }
     };
     request.onsuccess = () => resolve(request.result);
@@ -160,6 +194,91 @@ export async function setKV<T>(key: string, value: T): Promise<void> {
 export async function saveCustomLutToDB(lut: CustomLut): Promise<void> {
   const existing = await getKV<CustomLut[]>('custom_luts', []);
   await setKV('custom_luts', [lut, ...existing.filter((l) => l.id !== lut.id)]);
+}
+
+// ============================================================
+// ALFA GAMING HUB Persistent Profile, Favorites & Studio Helpers
+// ============================================================
+
+export async function getGamingProfile(): Promise<GamerProfile> {
+  const profile = await getKV<GamerProfile | null>('gaming_active_profile', null);
+  if (profile) return profile;
+  const seeded = { ...DEFAULT_GAMER_PROFILE, updatedAt: Date.now() };
+  await setKV('gaming_active_profile', seeded).catch(() => {});
+  return seeded;
+}
+
+export async function saveGamingProfile(profile: GamerProfile): Promise<void> {
+  const stamped: GamerProfile = { ...profile, updatedAt: Date.now() };
+  await setKV('gaming_active_profile', stamped);
+  try {
+    const db = await openDatabase();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_GAMING_PROFILES, 'readwrite');
+      tx.objectStore(STORE_GAMING_PROFILES).put(stamped);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('Failed to save gaming profile'));
+    });
+  } catch {
+    // KV copy already saved
+  }
+}
+
+export async function getGamingFavorites(): Promise<GamingFavorites> {
+  return getKV<GamingFavorites>('gaming_favorites', DEFAULT_GAMING_FAVORITES);
+}
+
+export async function saveGamingFavorites(favs: GamingFavorites): Promise<void> {
+  await setKV('gaming_favorites', favs);
+}
+
+export async function getSavedSensitivities(): Promise<SensitivityPreset[]> {
+  return getKV<SensitivityPreset[]>('gaming_saved_sensitivities', []);
+}
+
+export async function saveSensitivityPreset(preset: SensitivityPreset): Promise<SensitivityPreset[]> {
+  const list = await getSavedSensitivities();
+  const next = [preset, ...list.filter((p) => p.id !== preset.id)].slice(0, 24);
+  await setKV('gaming_saved_sensitivities', next);
+  return next;
+}
+
+export async function deleteSensitivityPreset(id: string): Promise<SensitivityPreset[]> {
+  const list = await getSavedSensitivities();
+  const next = list.filter((p) => p.id !== id);
+  await setKV('gaming_saved_sensitivities', next);
+  return next;
+}
+
+export async function getSavedHudLayouts(): Promise<CustomHudLayout[]> {
+  return getKV<CustomHudLayout[]>('gaming_saved_huds', []);
+}
+
+export async function saveHudLayout(layout: CustomHudLayout): Promise<CustomHudLayout[]> {
+  const list = await getSavedHudLayouts();
+  const next = [layout, ...list.filter((l) => l.id !== layout.id)].slice(0, 16);
+  await setKV('gaming_saved_huds', next);
+  return next;
+}
+
+export async function deleteHudLayout(id: string): Promise<CustomHudLayout[]> {
+  const list = await getSavedHudLayouts();
+  const next = list.filter((l) => l.id !== id);
+  await setKV('gaming_saved_huds', next);
+  return next;
+}
+
+export interface CachedFeedEnvelope<T> {
+  items: T[];
+  fetchedAt: number;
+}
+
+export async function getCachedFeed<T>(feedKey: string): Promise<CachedFeedEnvelope<T> | null> {
+  return getKV<CachedFeedEnvelope<T> | null>(`gaming_cache_${feedKey}`, null);
+}
+
+export async function setCachedFeed<T>(feedKey: string, items: T[], fetchedAt: number): Promise<void> {
+  await setKV(`gaming_cache_${feedKey}`, { items, fetchedAt });
 }
 
 class MediaPoolManager {

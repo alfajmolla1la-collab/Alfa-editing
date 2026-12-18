@@ -251,6 +251,90 @@ public class AlfaExportPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void saveImageToGallery(PluginCall call) {
+        String base64Data = call.getString("base64Data");
+        String rawName = call.getString("fileName", "ALFA-Wallpaper.jpg");
+        String mimeType = call.getString("mimeType", "image/jpeg");
+        if (base64Data == null || base64Data.isEmpty()) {
+            call.reject("Missing base64 image payload.");
+            return;
+        }
+        try {
+            byte[] bytes = Base64.decode(base64Data, Base64.DEFAULT);
+            if (bytes.length < 64) {
+                call.reject("Image payload is too small.");
+                return;
+            }
+            String safeBase = (rawName == null ? "ALFA-Wallpaper" : rawName.trim())
+                .replaceAll("\\.(jpg|jpeg|png|webp)$", "")
+                .replaceAll("[^a-zA-Z0-9._ -]", "-")
+                .trim();
+            if (safeBase.isEmpty()) safeBase = "ALFA-Wallpaper";
+            String ext = mimeType != null && mimeType.contains("png") ? ".png" : ".jpg";
+            String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
+            String uniqueName = safeBase + "-" + stamp + ext;
+            String albumName = "ALFA Gaming Hub";
+
+            ContentResolver resolver = getContext().getContentResolver();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Images.Media.DISPLAY_NAME, uniqueName);
+                values.put(MediaStore.Images.Media.MIME_TYPE, mimeType);
+                values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + File.separator + albumName);
+                values.put(MediaStore.Images.Media.DATE_ADDED, System.currentTimeMillis() / 1000L);
+                values.put(MediaStore.Images.Media.IS_PENDING, 1);
+
+                Uri collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+                Uri itemUri = resolver.insert(collection, values);
+                if (itemUri == null) {
+                    call.reject("MediaStore failed to create image entry.");
+                    return;
+                }
+                try (OutputStream out = new BufferedOutputStream(resolver.openOutputStream(itemUri))) {
+                    out.write(bytes);
+                    out.flush();
+                }
+                ContentValues pub = new ContentValues();
+                pub.put(MediaStore.Images.Media.IS_PENDING, 0);
+                resolver.update(itemUri, pub, null, null);
+
+                JSObject res = new JSObject();
+                res.put("contentUri", itemUri.toString());
+                res.put("fileName", uniqueName);
+                res.put("relativePath", "Pictures/" + albumName + "/" + uniqueName);
+                res.put("sizeBytes", bytes.length);
+                call.resolve(res);
+            } else {
+                File picsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES);
+                File albumDir = new File(picsDir, albumName);
+                if (!albumDir.exists() && !albumDir.mkdirs()) {
+                    call.reject("Cannot create Pictures/" + albumName);
+                    return;
+                }
+                File outFile = new File(albumDir, uniqueName);
+                try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                    fos.write(bytes);
+                    fos.flush();
+                }
+                MediaScannerConnection.scanFile(
+                    getContext(),
+                    new String[]{outFile.getAbsolutePath()},
+                    new String[]{mimeType},
+                    null
+                );
+                JSObject res = new JSObject();
+                res.put("contentUri", Uri.fromFile(outFile).toString());
+                res.put("fileName", uniqueName);
+                res.put("relativePath", "Pictures/" + albumName + "/" + uniqueName);
+                res.put("sizeBytes", bytes.length);
+                call.resolve(res);
+            }
+        } catch (Exception e) {
+            call.reject("Wallpaper save error: " + e.getMessage(), e);
+        }
+    }
+
+    @PluginMethod
     public void playExportedVideo(PluginCall call) {
         String uriStr = call.getString("contentUri");
         if (uriStr == null || uriStr.isEmpty()) {

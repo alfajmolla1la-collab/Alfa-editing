@@ -42,6 +42,16 @@ interface AlfaExportPluginInterface {
     relativePath: string;
     sizeBytes: number;
   }>;
+  saveImageToGallery(opts: {
+    base64Data: string;
+    fileName: string;
+    mimeType: string;
+  }): Promise<{
+    contentUri: string;
+    fileName: string;
+    relativePath: string;
+    sizeBytes: number;
+  }>;
   playExportedVideo(opts: { contentUri: string }): Promise<void>;
   shareExportedVideo(opts: { contentUri: string; title: string }): Promise<void>;
 }
@@ -220,6 +230,43 @@ export async function openGalleryVideoNative(contentUri: string): Promise<boolea
   }
 }
 
+export async function saveImageToGalleryNative(
+  blob: Blob,
+  fileName: string,
+  mimeType = 'image/jpeg'
+): Promise<GallerySaveResult> {
+  if (isNativeAndroidPlatform()) {
+    const buf = await blob.arrayBuffer();
+    const base64Data = uint8ArrayToBase64(new Uint8Array(buf));
+    const saved = await AlfaExport.saveImageToGallery({ base64Data, fileName, mimeType });
+    return {
+      savedToNativeGallery: true,
+      contentUri: saved.contentUri,
+      fileName: saved.fileName,
+      relativePath: saved.relativePath,
+      sizeBytes: saved.sizeBytes,
+    };
+  }
+
+  const url = URL.createObjectURL(blob);
+  try {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+  return {
+    savedToNativeGallery: false,
+    fileName,
+    relativePath: `Downloads/${fileName}`,
+    sizeBytes: blob.size,
+  };
+}
+
 export async function shareGalleryVideoNative(
   blob: Blob,
   fileName: string,
@@ -242,7 +289,7 @@ export async function shareGalleryVideoNative(
         await navigator.share({
           files: [file],
           title,
-          text: 'Exported from ALFA EDITOR PRO',
+          text: 'Shared from ALFA GAMING HUB',
         });
         return 'web-share';
       }

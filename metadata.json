@@ -1,6 +1,6 @@
 {
-  "name": "ALFA EDITOR PRO",
-  "description": "Professional mobile-first multi-track video editor with timeline editing, visual effects, color grading, auto captions, and 4K MP4 export.",
+  "name": "ALFA GAMING HUB",
+  "description": "Mobile gaming companion for Free Fire & Free Fire MAX guides, sensitivity & DPI calculator, custom HUD studio, device FPS optimization, official game library, esports news, videos, wallpapers, and tournaments.",
   "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -21,8 +21,145 @@ const ALLOWED_AUDIO_MIMES = new Set([
 
 const ALLOWED_VOICES = new Set(['Kore', 'Puck', 'Charon', 'Fenrir', 'Zephyr']);
 
-// In-memory project backup snapshots (session-scoped cloud backup mirror; primary persistence is IndexedDB)
+// In-memory project backup snapshots & gamer profile sync store (paired with IndexedDB)
 const cloudBackupStore = new Map<string, { id: string; name: string; savedAt: number; payload: unknown }>();
+const gamerProfileStore = new Map<string, { uid: string; updatedAt: number; profile: unknown }>();
+
+interface FeedCacheEntry<T> {
+  fetchedAt: number;
+  items: T[];
+}
+
+const feedCache = new Map<string, FeedCacheEntry<unknown>>();
+const FEED_TTL_MS = 5 * 60 * 1000;
+
+function decodeXmlEntities(input: string): string {
+  return input
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&apos;/g, "'")
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extractTag(block: string, tag: string): string {
+  const re = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tag}>`, 'i');
+  const m = block.match(re);
+  return m ? decodeXmlEntities(m[1]) : '';
+}
+
+async function fetchTextWithTimeout(url: string, timeoutMs = 8000): Promise<string> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'ALFA-GAMING-HUB/1.0 (+https://github.com/alfajmolla1la-collab/Alfa-editing)',
+        Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml',
+      },
+    });
+    if (!resp.ok) {
+      throw new Error(`HTTP ${resp.status} from ${url}`);
+    }
+    return await resp.text();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function parseRssItems(
+  xml: string,
+  defaultSource: string,
+  category: 'freefire' | 'mobile' | 'esports'
+) {
+  const items: Array<{
+    id: string;
+    title: string;
+    link: string;
+    source: string;
+    category: 'freefire' | 'mobile' | 'esports';
+    publishedAt: string;
+    snippet: string;
+  }> = [];
+
+  const blocks = xml.match(/<item\b[\s\S]*?<\/item>/gi) ?? [];
+  for (const blk of blocks) {
+    const title = extractTag(blk, 'title');
+    const link = extractTag(blk, 'link');
+    const pubDate = extractTag(blk, 'pubDate');
+    const desc = extractTag(blk, 'description');
+    const sourceTag = extractTag(blk, 'source') || defaultSource;
+    if (!title || !link) continue;
+
+    items.push({
+      id: `${category}-${Buffer.from(link).toString('base64').slice(0, 18)}`,
+      title,
+      link,
+      source: sourceTag,
+      category,
+      publishedAt: pubDate ? new Date(pubDate).toISOString() : new Date().toISOString(),
+      snippet: desc && desc !== title ? desc.slice(0, 180) : `Coverage from ${sourceTag}`,
+    });
+  }
+  return items;
+}
+
+function parseYouTubeFeed(
+  xml: string,
+  channelKey: 'freefire' | 'esports' | 'pubg' | 'codm',
+  fallbackChannel: string
+) {
+  const videos: Array<{
+    id: string;
+    videoId: string;
+    title: string;
+    channel: string;
+    channelKey: 'freefire' | 'esports' | 'pubg' | 'codm';
+    publishedAt: string;
+    thumbnail: string;
+    watchUrl: string;
+    embedUrl: string;
+    isShort: boolean;
+    views?: number;
+  }> = [];
+
+  const channelTitle = extractTag(xml, 'title') || fallbackChannel;
+  const entries = xml.match(/<entry\b[\s\S]*?<\/entry>/gi) ?? [];
+  for (const entry of entries) {
+    const videoId = extractTag(entry, 'yt:videoId');
+    const title = extractTag(entry, 'title');
+    const publishedAt = extractTag(entry, 'published');
+    const linkMatch = entry.match(/<link[^>]*href="([^"]+)"/i);
+    const rawUrl = `https://www.youtube.com/watch?v=${videoId}`;
+    const viewsMatch = entry.match(/views="(\d+)"/i);
+    if (!videoId || !title) continue;
+
+    const isShort =
+      (linkMatch?.[1] || '').includes('/shorts/') ||
+      /#shorts|\bshorts\b|1-tap|onetap|headshot clip/i.test(title);
+
+    videos.push({
+      id: `yt-${videoId}`,
+      videoId,
+      title,
+      channel: channelTitle,
+      channelKey,
+      publishedAt: publishedAt || new Date().toISOString(),
+      thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+      watchUrl: isShort ? `https://www.youtube.com/shorts/${videoId}` : rawUrl,
+      embedUrl: `https://www.youtube.com/embed/${videoId}`,
+      isShort,
+      views: viewsMatch ? Number(viewsMatch[1]) : undefined,
+    });
+  }
+  return videos;
+}
 
 function createGenAIClient() {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -42,6 +179,16 @@ async function startServer() {
   const PORT = Number(process.env.PORT) || 3000;
 
   app.use(express.json({ limit: '32mb' }));
+  app.use('/api', (req, res, next) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
 
   app.get('/api/health', (_req, res) => {
     const hasKey = Boolean(process.env.GEMINI_API_KEY);
@@ -446,6 +593,221 @@ async function startServer() {
     res.json({ project: entry.payload, savedAt: entry.savedAt });
   });
 
+  // 7. Gamer Profile Persistence Sync (ALFA GAMING HUB)
+  app.post('/api/profile', (req, res) => {
+    const { uid, profile } = req.body ?? {};
+    if (typeof uid !== 'string' || !uid.trim() || !profile || typeof profile !== 'object') {
+      res.status(400).json({ error: 'INVALID_PROFILE', message: 'Valid gamer UID and profile required.' });
+      return;
+    }
+    const updatedAt = Date.now();
+    gamerProfileStore.set(uid, { uid, updatedAt, profile });
+    res.json({ uid, updatedAt, saved: true });
+  });
+
+  app.get('/api/profile/:uid', (req, res) => {
+    const entry = gamerProfileStore.get(req.params.uid);
+    if (!entry) {
+      res.status(404).json({ error: 'NOT_FOUND', message: 'No cloud profile synced for this UID yet.' });
+      return;
+    }
+    res.json(entry);
+  });
+
+  // 8. Real Live Gaming News & Updates Feed (Google News + Pocket Gamer + IGN RSS)
+  app.get('/api/gaming/news', async (req, res) => {
+    const category = String(req.query.category || 'all').toLowerCase();
+    const force = req.query.refresh === '1';
+    const cacheKey = `news:${category}`;
+    const cached = feedCache.get(cacheKey);
+
+    if (!force && cached && Date.now() - cached.fetchedAt < FEED_TTL_MS) {
+      res.json({ items: cached.items, fetchedAt: cached.fetchedAt, cached: true });
+      return;
+    }
+
+    const sources: Array<{ url: string; source: string; cat: 'freefire' | 'mobile' | 'esports' }> = [
+      {
+        url: 'https://gamingonphone.com/feed/',
+        source: 'GamingOnPhone · Free Fire & Mobile',
+        cat: 'freefire',
+      },
+      {
+        url: 'https://www.pocketgamer.com/news/index.rss',
+        source: 'Pocket Gamer',
+        cat: 'mobile',
+      },
+      {
+        url: 'https://esportsinsider.com/feed',
+        source: 'Esports Insider',
+        cat: 'esports',
+      },
+      {
+        url: 'https://esports-news.co.uk/feed/',
+        source: 'Esports News',
+        cat: 'esports',
+      },
+      {
+        url: 'https://feeds.feedburner.com/ign/games-all',
+        source: 'IGN Games',
+        cat: 'mobile',
+      },
+    ];
+
+    const selected =
+      category === 'all'
+        ? sources
+        : sources.filter((s) => s.cat === category);
+
+    const results = await Promise.allSettled(
+      selected.map(async (s) => {
+        const xml = await fetchTextWithTimeout(s.url);
+        return parseRssItems(xml, s.source, s.cat).slice(0, 10);
+      })
+    );
+
+    const merged = results
+      .flatMap((r) => (r.status === 'fulfilled' ? r.value : []))
+      .sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime())
+      .slice(0, 28);
+
+    if (merged.length === 0) {
+      if (cached) {
+        res.json({ items: cached.items, fetchedAt: cached.fetchedAt, stale: true });
+        return;
+      }
+      res.status(503).json({
+        error: 'FEED_UNAVAILABLE',
+        message: 'Could not reach live gaming RSS feeds right now. Check internet connection and retry.',
+      });
+      return;
+    }
+
+    const fetchedAt = Date.now();
+    feedCache.set(cacheKey, { fetchedAt, items: merged });
+    res.json({ items: merged, fetchedAt, cached: false });
+  });
+
+  // 9. Real Official Gaming Videos & Shorts Feed (YouTube Channel Atom RSS)
+  app.get('/api/gaming/videos', async (req, res) => {
+    const channel = String(req.query.channel || 'all').toLowerCase();
+    const force = req.query.refresh === '1';
+    const cacheKey = `videos:${channel}`;
+    const cached = feedCache.get(cacheKey);
+
+    if (!force && cached && Date.now() - cached.fetchedAt < FEED_TTL_MS) {
+      res.json({ items: cached.items, fetchedAt: cached.fetchedAt, cached: true });
+      return;
+    }
+
+    const channels: Array<{ key: 'freefire' | 'esports' | 'pubg' | 'codm'; id: string; label: string }> = [
+      { key: 'freefire', id: 'UC7qTEluetD2pDB7lUBBlKuw', label: 'Garena Free Fire' },
+      { key: 'esports', id: 'UCnSBr6gASX1COfSFS_ngkNg', label: 'Free Fire Esports Global' },
+      { key: 'pubg', id: 'UCKuBf7CRNf4OYoDyTtAL5fg', label: 'PUBG MOBILE' },
+      { key: 'codm', id: 'UCj9bJX9hh3pXjktcsOLJdgw', label: 'Call of Duty: Mobile' },
+    ];
+
+    const selected =
+      channel === 'all' ? channels : channels.filter((c) => c.key === channel);
+
+    const results = await Promise.allSettled(
+      selected.map(async (c) => {
+        let xml = '';
+        try {
+          xml = await fetchTextWithTimeout(`https://www.youtube.com/feeds/videos.xml?channel_id=${c.id}`, 5500);
+        } catch {
+          xml = await fetchTextWithTimeout(`https://inv.nadeko.net/feed/channel/${c.id}`, 7000);
+        }
+        return parseYouTubeFeed(xml, c.key, c.label).slice(0, 8);
+      })
+    );
+
+    const merged = results
+      .flatMap((r) => (r.status === 'fulfilled' ? r.value : []))
+      .sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime());
+
+    if (merged.length === 0) {
+      if (cached) {
+        res.json({ items: cached.items, fetchedAt: cached.fetchedAt, stale: true });
+        return;
+      }
+      res.status(503).json({
+        error: 'VIDEO_FEED_UNAVAILABLE',
+        message: 'Live YouTube channel feeds are temporarily unreachable.',
+      });
+      return;
+    }
+
+    const fetchedAt = Date.now();
+    feedCache.set(cacheKey, { fetchedAt, items: merged });
+    res.json({ items: merged, fetchedAt, cached: false });
+  });
+
+  // 10. Real Live Esports & Free Fire Tournament Updates
+  app.get('/api/gaming/tournaments', async (req, res) => {
+    const force = req.query.refresh === '1';
+    const cacheKey = 'tournaments:all';
+    const cached = feedCache.get(cacheKey);
+
+    if (!force && cached && Date.now() - cached.fetchedAt < FEED_TTL_MS) {
+      res.json({ items: cached.items, fetchedAt: cached.fetchedAt, cached: true });
+      return;
+    }
+
+    const feeds = [
+      {
+        game: 'Mobile & Battle Royale Esports',
+        url: 'https://gamingonphone.com/feed/',
+      },
+      {
+        game: 'Global Esports Circuit',
+        url: 'https://esportsinsider.com/feed',
+      },
+      {
+        game: 'Competitive Tournaments',
+        url: 'https://esports-news.co.uk/feed/',
+      },
+    ];
+
+    const results = await Promise.allSettled(
+      feeds.map(async (f) => {
+        const xml = await fetchTextWithTimeout(f.url);
+        return parseRssItems(xml, f.game, 'esports')
+          .slice(0, 6)
+          .map((item) => ({
+            id: `trn-${item.id}`,
+            title: item.title,
+            game: f.game,
+            source: item.source,
+            publishedAt: item.publishedAt,
+            url: item.link,
+            summary: item.snippet,
+          }));
+      })
+    );
+
+    const merged = results
+      .flatMap((r) => (r.status === 'fulfilled' ? r.value : []))
+      .sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime())
+      .slice(0, 18);
+
+    if (merged.length === 0) {
+      if (cached) {
+        res.json({ items: cached.items, fetchedAt: cached.fetchedAt, stale: true });
+        return;
+      }
+      res.status(503).json({
+        error: 'TOURNAMENT_FEED_UNAVAILABLE',
+        message: 'Could not reach live tournament news feeds right now.',
+      });
+      return;
+    }
+
+    const fetchedAt = Date.now();
+    feedCache.set(cacheKey, { fetchedAt, items: merged });
+    res.json({ items: merged, fetchedAt, cached: false });
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -462,7 +824,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`ALFA EDITOR PRO server running on http://0.0.0.0:${PORT}`);
+    console.log(`ALFA GAMING HUB server running on http://0.0.0.0:${PORT}`);
   });
 }
 
