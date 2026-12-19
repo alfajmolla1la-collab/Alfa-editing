@@ -40,7 +40,7 @@ export const LobbyTopBar: React.FC<LobbyTopBarProps> = ({
   const trophyPct = Math.min(100, Math.round((stats.trophies / 1750) * 100));
 
   return (
-    <header className="h-12 sm:h-14 shrink-0 px-1.5 sm:px-2.5 flex items-center justify-between gap-1.5 bg-gradient-to-b from-[#4c2f6e] via-[#34204f] to-[#1e1233] border-b border-white/15 shadow-lg z-20 overflow-x-auto no-scrollbar">
+    <header className="h-11 sm:h-13 shrink-0 pl-safe pr-safe flex items-center justify-between gap-1.5 bg-gradient-to-b from-[#4c2f6e] via-[#34204f] to-[#1e1233] border-b border-white/15 shadow-lg z-20 overflow-x-auto no-scrollbar">
       {/* Left: Clubs + Player Mini Card + Golden Cues Button */}
       <div className="flex items-center gap-1.5 shrink-0">
         <button

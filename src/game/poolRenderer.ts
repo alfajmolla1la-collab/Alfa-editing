@@ -339,9 +339,9 @@ export class PoolTableRenderer {
       ctx.fillRect(0, 0, viewportW, viewportH);
     }
 
-    // Fill MAXIMUM available screen area with near-zero black border margin
-    const padX = 2;
-    const padY = 2;
+    // Fill 100% of available landscape viewport with zero unnecessary border margin
+    const padX = 0;
+    const padY = 0;
     const scale = Math.min(
       (viewportW - padX * 2) / LOGICAL_TOTAL_W,
       (viewportH - padY * 2) / LOGICAL_TOTAL_H

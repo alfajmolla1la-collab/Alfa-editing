@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Menu, Volume2, VolumeX, Gauge, Minus, Plus } from 'lucide-react';
+import { Menu, Volume2, VolumeX, Gauge, Minus, Plus, RotateCw } from 'lucide-react';
 import {
   AppScreen,
   BallGroup,
@@ -252,6 +252,9 @@ export function App() {
   const [powerUi, setPowerUi] = useState(0);
   const [isChargingPower, setIsChargingPower] = useState(false);
   const [ballsMovingUi, setBallsMovingUi] = useState(false);
+  const [isPortraitMobile, setIsPortraitMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerHeight > window.innerWidth && window.innerWidth < 768 : false
+  );
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const canvasWrapRef = useRef<HTMLDivElement>(null);
@@ -331,6 +334,29 @@ export function App() {
   useEffect(() => {
     screenRef.current = screen;
   }, [screen]);
+
+  // Enforce/request landscape orientation & track portrait resize for mobile browsers
+  useEffect(() => {
+    const checkOrientation = () => {
+      setIsPortraitMobile(window.innerHeight > window.innerWidth && window.innerWidth < 768);
+    };
+    checkOrientation();
+    window.addEventListener('resize', checkOrientation);
+    window.addEventListener('orientationchange', checkOrientation);
+    const tryLock = () => {
+      try {
+        const ori = window.screen?.orientation as (ScreenOrientation & { lock?: (o: string) => Promise<void> }) | undefined;
+        ori?.lock?.('landscape')?.catch(() => {});
+      } catch {
+        // Ignore on unsupported browsers (Android APK locks orientation natively in MainActivity)
+      }
+    };
+    tryLock();
+    return () => {
+      window.removeEventListener('resize', checkOrientation);
+      window.removeEventListener('orientationchange', checkOrientation);
+    };
+  }, []);
   useEffect(() => {
     settingsRef.current = settings;
     poolAudio.configure(settings.soundEnabled, settings.musicEnabled);
@@ -1301,10 +1327,10 @@ export function App() {
         />
       )}
 
-      {/* LIVE 3D-SHADED 8 BALL POOL GAMEPLAY — Edge-to-Edge Fullscreen */}
+      {/* LIVE 3D-SHADED 8 BALL POOL GAMEPLAY — Edge-to-Edge 16:9 Landscape Fullscreen */}
       {inTableView && (
         <div className="fixed inset-0 flex flex-col bg-[#141B29] overflow-hidden">
-          <header className="h-10 sm:h-11 shrink-0 px-1.5 sm:px-2.5 flex items-center justify-between gap-1.5 bg-gradient-to-b from-[#2b374d] via-[#1c2536] to-[#111827] border-b border-white/10 z-20 shadow-md">
+          <header className="h-9 sm:h-10 shrink-0 pl-safe pr-safe flex items-center justify-between gap-1.5 bg-gradient-to-b from-[#2b374d] via-[#1c2536] to-[#111827] border-b border-white/10 z-20 shadow-md">
             {/* Left: Menu Square + Quick Speed Toggle */}
             <div className="flex items-center gap-1 shrink-0">
               <button
@@ -1351,8 +1377,8 @@ export function App() {
               </button>
             </div>
 
-            {/* Center Scoreboard matching Reference Screenshot */}
-            <div className="flex-1 min-w-0 max-w-[820px] flex items-center justify-center gap-1.5 sm:gap-2.5">
+            {/* Center Scoreboard — full responsive width across 16:9 & ultra-wide landscape */}
+            <div className="flex-1 min-w-0 flex items-center justify-center gap-1.5 sm:gap-3">
               {/* Player 1 */}
               <div className="flex-1 min-w-0 flex items-center justify-end gap-1.5">
                 <div className="min-w-0 flex flex-col items-end">
@@ -1505,7 +1531,7 @@ export function App() {
             )}
 
             {/* Slim Left Pull-Back Cue Stick Power Meter */}
-            <aside className="w-8 sm:w-10 shrink-0 flex flex-col items-center justify-center py-2 px-0.5 bg-gradient-to-r from-[#0e1522] to-transparent z-10">
+            <aside className="w-8 sm:w-9 pl-safe shrink-0 flex flex-col items-center justify-center py-1.5 px-0.5 bg-gradient-to-r from-[#0e1522] to-transparent z-10">
               <div
                 ref={powerBarRef}
                 onPointerDown={handlePowerPointerDown}
@@ -1597,8 +1623,8 @@ export function App() {
               )}
             </div>
 
-            {/* Slim Right Column: Quick Cues Switcher (matches screenshot!) + Chrome Ball Return Tray */}
-            <aside className="w-8 sm:w-9 shrink-0 flex flex-col items-center justify-between py-2 px-0.5 bg-gradient-to-l from-[#0e1522] to-transparent z-10 gap-1.5">
+            {/* Slim Right Column: Quick Cues Switcher + Chrome Ball Return Tray */}
+            <aside className="w-8 sm:w-9 pr-safe shrink-0 flex flex-col items-center justify-between py-1.5 px-0.5 bg-gradient-to-l from-[#0e1522] to-transparent z-10 gap-1">
               <button
                 type="button"
                 onClick={() => {
@@ -1758,6 +1784,41 @@ export function App() {
       {toast && (
         <div className="pointer-events-none fixed bottom-4 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-xl bg-emerald-950/95 border border-emerald-400/60 text-xs font-extrabold text-emerald-100 shadow-2xl">
           {toast}
+        </div>
+      )}
+
+      {/* Mobile Browser Portrait Guard (Android APK locks landscape natively in MainActivity) */}
+      {isPortraitMobile && (
+        <div className="fixed inset-0 z-[100] bg-[#06120C]/98 backdrop-blur-md flex flex-col items-center justify-center text-center p-6 gap-4">
+          <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-emerald-500/30 to-sky-500/20 border border-emerald-400/50 flex items-center justify-center">
+            <RotateCw className="w-8 h-8 text-emerald-300 animate-spin" style={{ animationDuration: '6s' }} />
+          </div>
+          <div>
+            <h2 className="font-['Outfit'] text-xl font-black text-white">
+              Rotate to Landscape (16:9)
+            </h2>
+            <p className="text-xs text-white/65 mt-1 max-w-[260px]">
+              ALFAJ 8 Ball Pool is designed for full-screen horizontal landscape gameplay.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              const el = document.documentElement;
+              if (el.requestFullscreen) {
+                el.requestFullscreen().catch(() => {});
+              }
+              try {
+                const ori = window.screen?.orientation as (ScreenOrientation & { lock?: (o: string) => Promise<void> }) | undefined;
+                ori?.lock?.('landscape')?.catch(() => {});
+              } catch {
+                // Ignore unsupported browsers
+              }
+            }}
+            className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-400 to-green-300 text-[#04140d] font-black text-sm shadow-lg active:scale-95 transition"
+          >
+            Enter Fullscreen Landscape
+          </button>
         </div>
       )}
     </div>
