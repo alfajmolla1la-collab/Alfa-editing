@@ -100,168 +100,209 @@ export class PoolTableRenderer {
       ctx.restore();
     }
 
-    // Outer hardwood rail body
+    // Outer hardwood rail body with rich beveled mahogany/walnut gradient
     const woodGrad = ctx.createLinearGradient(0, 0, 0, LOGICAL_TOTAL_H);
     woodGrad.addColorStop(0, theme.railWoodInner);
+    woodGrad.addColorStop(0.18, theme.railWoodOuter);
     woodGrad.addColorStop(0.5, theme.railWoodOuter);
+    woodGrad.addColorStop(0.82, theme.railWoodOuter);
     woodGrad.addColorStop(1, theme.railWoodInner);
-    this.roundRect(ctx, 6, 6, LOGICAL_TOTAL_W - 12, LOGICAL_TOTAL_H - 12, 34);
+    this.roundRect(ctx, 2, 2, LOGICAL_TOTAL_W - 4, LOGICAL_TOTAL_H - 4, 28);
     ctx.fillStyle = woodGrad;
     ctx.fill();
 
-    // Inner beveled wood highlight
+    // Cached subtle woodgrain streaks along rails (zero per-frame cost!)
+    if (quality !== 'fallback') {
+      ctx.save();
+      this.roundRect(ctx, 2, 2, LOGICAL_TOTAL_W - 4, LOGICAL_TOTAL_H - 4, 28);
+      ctx.clip();
+      ctx.fillStyle = theme.railGrain;
+      for (let i = 0; i < 42; i++) {
+        const y = (i / 42) * LOGICAL_TOTAL_H;
+        ctx.fillRect(0, y, LOGICAL_TOTAL_W, 1.5);
+      }
+      ctx.restore();
+    }
+
+    // Inner beveled wood edge highlight
     ctx.lineWidth = 2.5;
-    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-    this.roundRect(ctx, 10, 10, LOGICAL_TOTAL_W - 20, LOGICAL_TOTAL_H - 20, 31);
+    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+    this.roundRect(ctx, 5, 5, LOGICAL_TOTAL_W - 10, LOGICAL_TOTAL_H - 10, 26);
     ctx.stroke();
 
-    // Gold/brass corner & side rail trim plates
-    ctx.fillStyle = theme.trimGold;
-    const cornerSize = 54;
-    const corners = [
-      [6, 6],
-      [LOGICAL_TOTAL_W - 6 - cornerSize, 6],
-      [6, LOGICAL_TOTAL_H - 6 - cornerSize],
-      [LOGICAL_TOTAL_W - 6 - cornerSize, LOGICAL_TOTAL_H - 6 - cornerSize],
-    ];
-    for (const [cx, cy] of corners) {
-      this.roundRect(ctx, cx, cy, cornerSize, cornerSize, 18);
+    // Sculpted chrome/brass corner & side pocket castings matching screenshot
+    const cornerSize = 48;
+    const drawCasting = (cx: number, cy: number, cw: number, ch: number, rad: number) => {
+      if (quality === 'fallback') {
+        ctx.fillStyle = theme.trimGold;
+      } else {
+        const mg = ctx.createLinearGradient(cx, cy, cx + cw, cy + ch);
+        mg.addColorStop(0, theme.trimHighlight);
+        mg.addColorStop(0.5, theme.trimGold);
+        mg.addColorStop(1, '#334155');
+        ctx.fillStyle = mg;
+      }
+      this.roundRect(ctx, cx, cy, cw, ch, rad);
       ctx.fill();
-    }
-    // Side brass plates
-    this.roundRect(ctx, LOGICAL_TOTAL_W / 2 - 42, 6, 84, 24, 6);
-    ctx.fill();
-    this.roundRect(ctx, LOGICAL_TOTAL_W / 2 - 42, LOGICAL_TOTAL_H - 30, 84, 24, 6);
-    ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+      ctx.stroke();
+    };
+    drawCasting(2, 2, cornerSize, cornerSize, 20);
+    drawCasting(LOGICAL_TOTAL_W - 2 - cornerSize, 2, cornerSize, cornerSize, 20);
+    drawCasting(2, LOGICAL_TOTAL_H - 2 - cornerSize, cornerSize, cornerSize, 20);
+    drawCasting(LOGICAL_TOTAL_W - 2 - cornerSize, LOGICAL_TOTAL_H - 2 - cornerSize, cornerSize, cornerSize, 20);
+    drawCasting(LOGICAL_TOTAL_W / 2 - 42, 2, 84, 22, 8);
+    drawCasting(LOGICAL_TOTAL_W / 2 - 42, LOGICAL_TOTAL_H - 24, 84, 22, 8);
 
-    // Subtle decorative rail border
-    this.roundRect(ctx, 18, 18, LOGICAL_TOTAL_W - 36, LOGICAL_TOTAL_H - 36, 24);
-    ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-    ctx.lineWidth = 4;
+    // Subtle dark groove outlining hardwood inner apron
+    this.roundRect(ctx, 13, 13, LOGICAL_TOTAL_W - 26, LOGICAL_TOTAL_H - 26, 18);
+    ctx.strokeStyle = 'rgba(0,0,0,0.42)';
+    ctx.lineWidth = 3;
     ctx.stroke();
 
     // Felt playing bed + rubber cushion bevel
     ctx.save();
     ctx.translate(R, R);
 
-    // Cushion lip
-    this.roundRect(ctx, -12, -12, TABLE_W + 24, TABLE_H + 24, 10);
+    // Outer rubber cushion lip
+    this.roundRect(ctx, -10, -10, TABLE_W + 20, TABLE_H + 20, 8);
     ctx.fillStyle = theme.cushionColor;
     ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
 
-    // Main felt surface
+    // Main tournament felt surface
     if (quality === 'fallback') {
       ctx.fillStyle = theme.feltBase;
       ctx.fillRect(0, 0, TABLE_W, TABLE_H);
     } else {
       const feltGrad = ctx.createRadialGradient(
         TABLE_W * 0.5,
-        TABLE_H * 0.5,
-        40,
+        TABLE_H * 0.48,
+        55,
         TABLE_W * 0.5,
         TABLE_H * 0.5,
-        TABLE_W * 0.65
+        TABLE_W * 0.62
       );
       feltGrad.addColorStop(0, theme.feltCenter);
-      feltGrad.addColorStop(0.58, theme.feltBase);
+      feltGrad.addColorStop(0.54, theme.feltBase);
       feltGrad.addColorStop(1, theme.feltEdge);
       ctx.fillStyle = feltGrad;
       ctx.fillRect(0, 0, TABLE_W, TABLE_H);
 
-      // High quality subtle woven felt grain
-      if (quality === 'high') {
-        ctx.fillStyle = 'rgba(255,255,255,0.018)';
-        for (let i = 0; i < 1600; i++) {
-          const gx = (i * 97) % TABLE_W;
-          const gy = (i * 53 + Math.floor(i / 10) * 7) % TABLE_H;
+      // Fine woven baize felt texture (cached once for zero runtime FPS hit)
+      if (quality === 'high' || quality === 'balanced') {
+        const count = quality === 'high' ? 2400 : 950;
+        ctx.fillStyle = 'rgba(255,255,255,0.02)';
+        for (let i = 0; i < count; i++) {
+          const gx = (i * 97 + (i % 7) * 13) % TABLE_W;
+          const gy = (i * 53 + Math.floor(i / 11) * 9) % TABLE_H;
           ctx.fillRect(gx, gy, 2, 1);
         }
       }
 
-      // Cushion overhang inner shadow for authentic 3D depth
-      const topS = ctx.createLinearGradient(0, 0, 0, 18);
-      topS.addColorStop(0, 'rgba(0,0,0,0.42)');
+      // Cushion overhang inner shadows for deep 3D slate bed depth
+      const topS = ctx.createLinearGradient(0, 0, 0, 20);
+      topS.addColorStop(0, 'rgba(0,0,0,0.46)');
       topS.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = topS;
-      ctx.fillRect(0, 0, TABLE_W, 18);
+      ctx.fillRect(0, 0, TABLE_W, 20);
 
-      const botS = ctx.createLinearGradient(0, TABLE_H - 18, 0, TABLE_H);
+      const botS = ctx.createLinearGradient(0, TABLE_H - 20, 0, TABLE_H);
       botS.addColorStop(0, 'rgba(0,0,0,0)');
-      botS.addColorStop(1, 'rgba(0,0,0,0.42)');
+      botS.addColorStop(1, 'rgba(0,0,0,0.46)');
       ctx.fillStyle = botS;
-      ctx.fillRect(0, TABLE_H - 18, TABLE_W, 18);
+      ctx.fillRect(0, TABLE_H - 20, TABLE_W, 20);
 
-      const leftS = ctx.createLinearGradient(0, 0, 18, 0);
-      leftS.addColorStop(0, 'rgba(0,0,0,0.36)');
+      const leftS = ctx.createLinearGradient(0, 0, 20, 0);
+      leftS.addColorStop(0, 'rgba(0,0,0,0.40)');
       leftS.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = leftS;
-      ctx.fillRect(0, 0, 18, TABLE_H);
+      ctx.fillRect(0, 0, 20, TABLE_H);
 
-      const rightS = ctx.createLinearGradient(TABLE_W - 18, 0, TABLE_W, 0);
+      const rightS = ctx.createLinearGradient(TABLE_W - 20, 0, TABLE_W, 0);
       rightS.addColorStop(0, 'rgba(0,0,0,0)');
-      rightS.addColorStop(1, 'rgba(0,0,0,0.36)');
+      rightS.addColorStop(1, 'rgba(0,0,0,0.40)');
       ctx.fillStyle = rightS;
-      ctx.fillRect(TABLE_W - 18, 0, 18, TABLE_H);
+      ctx.fillRect(TABLE_W - 20, 0, 20, TABLE_H);
+
+      // Subtle overhead stadium lamp specular sheen
+      const sheen = ctx.createRadialGradient(
+        TABLE_W * 0.5,
+        TABLE_H * 0.44,
+        10,
+        TABLE_W * 0.5,
+        TABLE_H * 0.44,
+        TABLE_W * 0.34
+      );
+      sheen.addColorStop(0, 'rgba(255,255,255,0.09)');
+      sheen.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = sheen;
+      ctx.fillRect(0, 0, TABLE_W, TABLE_H);
     }
 
-    // Head string (break line) & foot spot
-    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    // Crisp head string (break line) & spots
+    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(HEAD_STRING_X, 0);
     ctx.lineTo(HEAD_STRING_X, TABLE_H);
     ctx.stroke();
 
-    // Baulk / Break spot
-    ctx.fillStyle = 'rgba(255,255,255,0.26)';
+    ctx.fillStyle = 'rgba(255,255,255,0.34)';
     ctx.beginPath();
     ctx.arc(HEAD_STRING_X, TABLE_H / 2, 4, 0, Math.PI * 2);
     ctx.fill();
 
-    // Foot spot
     ctx.beginPath();
     ctx.arc(FOOT_SPOT_X, FOOT_SPOT_Y, 5, 0, Math.PI * 2);
     ctx.fill();
 
-    // Subtle table center diamond emblem
-    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+    // Subtle center emblem ring
+    ctx.strokeStyle = 'rgba(255,255,255,0.07)';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(TABLE_W / 2, TABLE_H / 2, 44, 0, Math.PI * 2);
+    ctx.arc(TABLE_W / 2, TABLE_H / 2, 46, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Pockets (dark leather wells + inner rim shadow)
+    // Sculpted dark leather pockets with beveled inner rim
     for (const p of POCKETS) {
       ctx.beginPath();
-      ctx.arc(p.x, p.y, p.radius + 3, 0, Math.PI * 2);
-      ctx.fillStyle = '#070709';
+      ctx.arc(p.x, p.y, p.radius + 5, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(0,0,0,0.48)';
       ctx.fill();
 
-      if (quality !== 'fallback') {
-        const pg = ctx.createRadialGradient(p.x, p.y, p.radius * 0.25, p.x, p.y, p.radius + 3);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.radius + 2, 0, Math.PI * 2);
+      if (quality === 'fallback') {
+        ctx.fillStyle = '#070709';
+      } else {
+        const pg = ctx.createRadialGradient(p.x, p.y, p.radius * 0.2, p.x, p.y, p.radius + 2);
         pg.addColorStop(0, '#000000');
-        pg.addColorStop(0.75, '#09090b');
-        pg.addColorStop(1, '#2a221d');
+        pg.addColorStop(0.72, '#08080b');
+        pg.addColorStop(1, '#3b2420');
         ctx.fillStyle = pg;
-        ctx.fill();
       }
+      ctx.fill();
     }
 
     ctx.restore();
 
-    // Pearl diamond aiming sights along hardwood rails
-    ctx.fillStyle = '#EFE9D2';
+    // Aligned pearl diamond aiming sights along wooden rails
+    ctx.fillStyle = '#F5EFE0';
     const sightOffsetsX = [1, 2, 3, 5, 6, 7];
     for (const idx of sightOffsetsX) {
       const sx = R + (TABLE_W / 8) * idx;
-      this.drawDiamond(ctx, sx, R * 0.42, 4.2);
-      this.drawDiamond(ctx, sx, LOGICAL_TOTAL_H - R * 0.42, 4.2);
+      this.drawDiamond(ctx, sx, R * 0.43, 3.8);
+      this.drawDiamond(ctx, sx, LOGICAL_TOTAL_H - R * 0.43, 3.8);
     }
     const sightOffsetsY = [1, 2, 3];
     for (const idx of sightOffsetsY) {
       const sy = R + (TABLE_H / 4) * idx;
-      this.drawDiamond(ctx, R * 0.42, sy, 4.2);
-      this.drawDiamond(ctx, LOGICAL_TOTAL_W - R * 0.42, sy, 4.2);
+      this.drawDiamond(ctx, R * 0.43, sy, 3.8);
+      this.drawDiamond(ctx, LOGICAL_TOTAL_W - R * 0.43, sy, 3.8);
     }
 
     this.tableCacheCanvas = canvas;
@@ -298,9 +339,9 @@ export class PoolTableRenderer {
       ctx.fillRect(0, 0, viewportW, viewportH);
     }
 
-    // Fit table cleanly inside viewport preserving 2:1 aspect ratio
-    const padX = Math.max(8, viewportW * 0.02);
-    const padY = Math.max(8, viewportH * 0.02);
+    // Fill MAXIMUM available screen area with near-zero black border margin
+    const padX = 2;
+    const padY = 2;
     const scale = Math.min(
       (viewportW - padX * 2) / LOGICAL_TOTAL_W,
       (viewportH - padY * 2) / LOGICAL_TOTAL_H
@@ -520,20 +561,26 @@ export class PoolTableRenderer {
       }
     }
 
-    // 3D spherical shading & glossy studio highlight
+    // 3D spherical shading & dual glossy studio highlight
     if (quality !== 'fallback') {
-      const shade = ctx.createRadialGradient(-r * 0.34, -r * 0.36, r * 0.12, 0, 0, r * 1.05);
-      shade.addColorStop(0, 'rgba(255,255,255,0.42)');
-      shade.addColorStop(0.26, 'rgba(255,255,255,0.06)');
-      shade.addColorStop(0.68, 'rgba(0,0,0,0.06)');
-      shade.addColorStop(1, 'rgba(0,0,0,0.48)');
+      const shade = ctx.createRadialGradient(-r * 0.34, -r * 0.38, r * 0.1, 0, 0, r * 1.06);
+      shade.addColorStop(0, 'rgba(255,255,255,0.48)');
+      shade.addColorStop(0.24, 'rgba(255,255,255,0.08)');
+      shade.addColorStop(0.65, 'rgba(0,0,0,0.08)');
+      shade.addColorStop(1, 'rgba(0,0,0,0.52)');
       ctx.fillStyle = shade;
       ctx.fillRect(-r, -r, r * 2, r * 2);
 
-      // Tiny overhead lamp specular dot
-      ctx.fillStyle = 'rgba(255,255,255,0.72)';
+      // Soft overhead lamp specular reflection
+      ctx.fillStyle = 'rgba(255,255,255,0.78)';
       ctx.beginPath();
-      ctx.ellipse(-r * 0.33, -r * 0.36, r * 0.22, r * 0.13, -0.6, 0, Math.PI * 2);
+      ctx.ellipse(-r * 0.34, -r * 0.38, r * 0.24, r * 0.14, -0.62, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Secondary crisp pinpoint gleam
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      ctx.beginPath();
+      ctx.arc(-r * 0.26, -r * 0.42, r * 0.08, 0, Math.PI * 2);
       ctx.fill();
     }
 

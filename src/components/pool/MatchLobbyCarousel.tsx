@@ -18,7 +18,7 @@ interface MatchLobbyCarouselProps {
   onSelectArena: (arena: TourArena) => void;
 }
 
-const SPEED_MODES: BallSpeedMode[] = ['slow', 'normal', 'fast', 'ultra_fast'];
+const SPEED_MODES: BallSpeedMode[] = ['slow', 'normal', 'fast'];
 
 export const MatchLobbyCarousel: React.FC<MatchLobbyCarouselProps> = ({
   stats,

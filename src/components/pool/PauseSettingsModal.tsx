@@ -24,12 +24,12 @@ interface PauseSettingsModalProps {
 }
 
 const QUALITY_OPTIONS: { id: GraphicsQuality; label: string; hint: string }[] = [
-  { id: 'high', label: 'High 3D', hint: 'Grain & shadows' },
-  { id: 'balanced', label: 'Balanced', hint: '60 FPS smooth' },
-  { id: 'fallback', label: 'Low Fallback', hint: 'Mali-G57 safe' },
+  { id: 'fallback', label: 'Low', hint: 'Mali-G57 safe' },
+  { id: 'balanced', label: 'Medium', hint: '60 FPS smooth' },
+  { id: 'high', label: 'High', hint: 'Full 3D sheen' },
 ];
 
-const SPEED_OPTIONS: BallSpeedMode[] = ['slow', 'normal', 'fast', 'ultra_fast'];
+const SPEED_OPTIONS: BallSpeedMode[] = ['slow', 'normal', 'fast'];
 
 export const PauseSettingsModal: React.FC<PauseSettingsModalProps> = ({
   settings,
@@ -48,7 +48,7 @@ export const PauseSettingsModal: React.FC<PauseSettingsModalProps> = ({
               {isInMatch ? 'Match Settings & Pause' : 'Game Settings'}
             </h2>
             <p className="text-[11px] text-white/55">
-              Adjust ball speed, cue power force, audio & graphics live
+              Adjust ball speed, cue power force, table felt, audio & graphics live
             </p>
           </div>
           <button
@@ -65,13 +65,13 @@ export const PauseSettingsModal: React.FC<PauseSettingsModalProps> = ({
         <div className="mb-3 rounded-xl bg-white/[0.04] border border-white/10 p-2.5">
           <div className="flex items-center justify-between mb-1.5">
             <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1">
-              <Gauge className="w-3.5 h-3.5" /> Ball Speed Mode
+              <Gauge className="w-3.5 h-3.5" /> Ball Speed
             </span>
             <span className="text-[10px] font-mono text-white/60">
-              {BALL_SPEED_CONFIGS[settings.ballSpeed].shortLabel} Physics Speed
+              {BALL_SPEED_CONFIGS[settings.ballSpeed].shortLabel} Controlled Roll
             </span>
           </div>
-          <div className="grid grid-cols-4 gap-1.5">
+          <div className="grid grid-cols-3 gap-1.5">
             {SPEED_OPTIONS.map((id) => {
               const cfg = BALL_SPEED_CONFIGS[id];
               const active = settings.ballSpeed === id;

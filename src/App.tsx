@@ -233,7 +233,7 @@ function getDisplaySlots(
   return slots;
 }
 
-const SPEED_CYCLE: BallSpeedMode[] = ['slow', 'normal', 'fast', 'ultra_fast'];
+const SPEED_CYCLE: BallSpeedMode[] = ['slow', 'normal', 'fast'];
 
 export function App() {
   const [settings, setSettings] = useState<GameSettings>(() => loadPoolSettings());
@@ -1267,11 +1267,12 @@ export function App() {
         />
       )}
 
-      {/* LIVE 3D-SHADED 8 BALL POOL GAMEPLAY */}
+      {/* LIVE 3D-SHADED 8 BALL POOL GAMEPLAY — Edge-to-Edge Fullscreen */}
       {inTableView && (
-        <div className="fixed inset-0 flex flex-col bg-[#06120C] overflow-hidden">
-          <header className="h-12 sm:h-14 shrink-0 px-2 sm:px-3 flex items-center justify-between gap-2 bg-gradient-to-b from-[#2b1a44] via-[#131829] to-[#081018]/95 border-b border-white/10 z-20">
-            <div className="flex items-center gap-1.5 shrink-0">
+        <div className="fixed inset-0 flex flex-col bg-[#141B29] overflow-hidden">
+          <header className="h-10 sm:h-11 shrink-0 px-1.5 sm:px-2.5 flex items-center justify-between gap-1.5 bg-gradient-to-b from-[#2b374d] via-[#1c2536] to-[#111827] border-b border-white/10 z-20 shadow-md">
+            {/* Left: Menu Square + Quick Speed Toggle */}
+            <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
                 onClick={() => {
@@ -1281,46 +1282,45 @@ export function App() {
                   else if (screen === 'PAUSED') setScreen('PLAYING');
                 }}
                 aria-label="Open menu and settings"
-                className="w-9 h-9 rounded-xl bg-gradient-to-b from-emerald-400 to-emerald-600 text-[#03140b] flex items-center justify-center shadow active:scale-95 transition"
+                className="w-8 h-8 rounded-lg bg-gradient-to-b from-lime-400 to-emerald-600 text-[#042411] flex items-center justify-center border border-lime-200/70 shadow active:scale-95 transition"
               >
-                <Menu className="w-5 h-5 stroke-[2.5]" />
+                <Menu className="w-4 h-4 stroke-[3]" />
               </button>
               <button
                 type="button"
                 onClick={cycleInMatchSpeed}
-                title="Cycle Ball Speed"
-                className="hidden sm:flex items-center gap-1 px-2 h-8 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-[10px] font-black text-amber-200 active:scale-95 transition"
+                title="Cycle Ball Speed (Slow / Normal / Fast)"
+                className="hidden sm:flex items-center gap-1 px-1.5 h-7 rounded-md bg-black/35 hover:bg-black/55 border border-white/15 text-[9px] font-black text-amber-200 active:scale-95 transition"
               >
-                <Gauge className="w-3.5 h-3.5" />
+                <Gauge className="w-3 h-3" />
                 {BALL_SPEED_CONFIGS[activeSpeedMode].label}
               </button>
             </div>
 
-            <div className="flex-1 min-w-0 max-w-[780px] flex items-center justify-center gap-1.5 sm:gap-3">
+            {/* Center Scoreboard matching Reference Screenshot */}
+            <div className="flex-1 min-w-0 max-w-[820px] flex items-center justify-center gap-1.5 sm:gap-2.5">
               {/* Player 1 */}
-              <div className="flex-1 min-w-0 flex items-center justify-end gap-1.5 sm:gap-2">
+              <div className="flex-1 min-w-0 flex items-center justify-end gap-1.5">
                 <div className="min-w-0 flex flex-col items-end">
-                  <div className="flex items-center gap-1.5">
-                    {snapshot.players[0].group && (
-                      <span className="hidden sm:inline text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
-                        {snapshot.players[0].group === 'solid' ? 'Solids' : 'Stripes'}
-                      </span>
-                    )}
-                    <span className="text-[11px] sm:text-xs font-extrabold truncate max-w-[85px] sm:max-w-[140px]">
+                  <div className="flex items-center gap-1">
+                    <span className="px-1 rounded bg-amber-400 text-[#1e1202] text-[8px] font-black leading-tight">
+                      ★{stats.level}
+                    </span>
+                    <span className="text-[10px] sm:text-xs font-extrabold truncate max-w-[82px] sm:max-w-[140px]">
                       {snapshot.players[0].name}
                     </span>
                   </div>
-                  <div className="flex items-center gap-0.5 sm:gap-1 mt-0.5">
+                  <div className="flex items-center gap-0.5 mt-0.5">
                     {p1Slots.map((id, idx) => (
                       <MiniBallSlot key={idx} ballId={id} />
                     ))}
                   </div>
                 </div>
                 <div
-                  className={`w-8 h-8 sm:w-10 sm:h-10 rounded-xl shrink-0 flex items-center justify-center font-['Outfit'] font-extrabold text-xs sm:text-sm border-2 transition ${
+                  className={`w-8 h-8 sm:w-9 sm:h-9 rounded-lg shrink-0 flex items-center justify-center font-['Outfit'] font-black text-xs border-2 transition ${
                     snapshot.currentPlayer === 0 && !snapshot.gameOver
-                      ? 'border-emerald-400 shadow-[0_0_12px_rgba(34,197,94,0.75)] scale-105'
-                      : 'border-white/15 opacity-75'
+                      ? 'border-lime-400 shadow-[0_0_12px_rgba(132,204,22,0.85)]'
+                      : 'border-white/20 opacity-80'
                   }`}
                   style={{ backgroundColor: snapshot.players[0].avatarColor }}
                 >
@@ -1328,46 +1328,46 @@ export function App() {
                 </div>
               </div>
 
-              {/* Center Prize / Turn Badge */}
-              <div className="shrink-0 flex flex-col items-center justify-center px-2 sm:px-3 py-1 rounded-xl bg-gradient-to-b from-amber-500/25 to-amber-900/25 border border-amber-400/35 min-w-[66px]">
-                <span className="text-[8px] font-bold uppercase tracking-widest text-amber-300/90 leading-none">
-                  {settings.mode === 'practice'
-                    ? 'Practice'
-                    : snapshot.prizeCoins > 0
-                    ? formatChips(snapshot.prizeCoins)
-                    : `Turn ${snapshot.turnCount + 1}`}
-                </span>
-                <span className="font-mono text-xs font-black text-amber-200 leading-tight mt-0.5">
+              {/* Center Golden Prize / Match Emblem */}
+              <div className="shrink-0 flex flex-col items-center justify-center px-2 sm:px-2.5 py-0.5 rounded-lg bg-gradient-to-b from-amber-400/30 to-amber-900/30 border border-amber-300/45 min-w-[58px]">
+                <span className="font-mono text-[11px] font-black text-amber-300 leading-none">
                   {settings.mode === 'practice'
                     ? `${snapshot.pocketedCount[0]}/15`
+                    : snapshot.prizeCoins > 0
+                    ? formatChips(snapshot.prizeCoins)
                     : `${snapshot.pocketedCount[0]}–${snapshot.pocketedCount[1]}`}
+                </span>
+                <span className="text-[7px] font-bold uppercase tracking-wider text-amber-100/80 leading-none mt-0.5">
+                  {settings.mode === 'practice'
+                    ? 'Practice'
+                    : snapshot.tableOpen
+                    ? 'Open'
+                    : `Turn ${snapshot.turnCount + 1}`}
                 </span>
               </div>
 
-              {/* Player 2 */}
-              <div className="flex-1 min-w-0 flex items-center justify-start gap-1.5 sm:gap-2">
+              {/* Player 2 / AI */}
+              <div className="flex-1 min-w-0 flex items-center justify-start gap-1.5">
                 <div
-                  className={`w-8 h-8 sm:w-10 sm:h-10 rounded-xl shrink-0 flex items-center justify-center font-['Outfit'] font-extrabold text-xs sm:text-sm border-2 transition ${
+                  className={`w-8 h-8 sm:w-9 sm:h-9 rounded-lg shrink-0 flex items-center justify-center font-['Outfit'] font-black text-xs border-2 transition ${
                     snapshot.currentPlayer === 1 && !snapshot.gameOver
-                      ? 'border-rose-400 shadow-[0_0_12px_rgba(244,63,94,0.75)] scale-105'
-                      : 'border-white/15 opacity-75'
+                      ? 'border-rose-400 shadow-[0_0_12px_rgba(244,63,94,0.85)]'
+                      : 'border-white/20 opacity-80'
                   }`}
                   style={{ backgroundColor: snapshot.players[1].avatarColor }}
                 >
                   {snapshot.players[1].initials}
                 </div>
                 <div className="min-w-0 flex flex-col items-start">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[11px] sm:text-xs font-extrabold truncate max-w-[85px] sm:max-w-[140px]">
+                  <div className="flex items-center gap-1">
+                    <span className="text-[10px] sm:text-xs font-extrabold truncate max-w-[82px] sm:max-w-[140px]">
                       {snapshot.players[1].name}
                     </span>
-                    {snapshot.players[1].group && (
-                      <span className="hidden sm:inline text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-400/30">
-                        {snapshot.players[1].group === 'solid' ? 'Solids' : 'Stripes'}
-                      </span>
-                    )}
+                    <span className="px-1 rounded bg-white/15 text-amber-200 text-[8px] font-black leading-tight">
+                      {snapshot.players[1].isAi ? settings.aiDifficulty[0].toUpperCase() : 'P2'}
+                    </span>
                   </div>
-                  <div className="flex items-center gap-0.5 sm:gap-1 mt-0.5">
+                  <div className="flex items-center gap-0.5 mt-0.5">
                     {p2Slots.map((id, idx) => (
                       <MiniBallSlot key={idx} ballId={id} />
                     ))}
@@ -1376,17 +1376,18 @@ export function App() {
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            {/* Right: Sound + Glossy Cue Spin Icon */}
+            <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
                 onClick={() => updateSettings({ soundEnabled: !settings.soundEnabled })}
                 aria-label="Toggle sound"
-                className="hidden sm:flex w-8 h-8 rounded-lg bg-white/10 hover:bg-white/15 items-center justify-center text-white/80 active:scale-95 transition"
+                className="hidden sm:flex w-7 h-7 rounded-md bg-white/10 hover:bg-white/20 items-center justify-center text-white/80 active:scale-95 transition"
               >
                 {settings.soundEnabled ? (
-                  <Volume2 className="w-4 h-4" />
+                  <Volume2 className="w-3.5 h-3.5" />
                 ) : (
-                  <VolumeX className="w-4 h-4 text-rose-300" />
+                  <VolumeX className="w-3.5 h-3.5 text-rose-300" />
                 )}
               </button>
               <button
@@ -1397,11 +1398,11 @@ export function App() {
                   setShowSpinPopover((v) => !v);
                 }}
                 aria-label="Cue ball spin English"
-                className={`relative w-9 h-9 rounded-full shrink-0 border-2 shadow-lg transition active:scale-95 ${
+                className={`relative w-8 h-8 rounded-full shrink-0 border-2 shadow-lg transition active:scale-95 ${
                   showSpinPopover
                     ? 'border-emerald-400 ring-2 ring-emerald-400/40'
-                    : 'border-white/35'
-                } ${controlsLocked ? 'opacity-50' : ''}`}
+                    : 'border-white/45'
+                } ${controlsLocked ? 'opacity-55' : ''}`}
                 style={{
                   background:
                     'radial-gradient(circle at 33% 30%, #ffffff 0%, #efeee7 55%, #b8b6ad 100%)',
@@ -1419,17 +1420,18 @@ export function App() {
             </div>
           </header>
 
+          {/* FULL-WIDTH MASSIVE POOL TABLE ARENA */}
           <main className="flex-1 min-h-0 flex items-stretch relative overflow-hidden">
             {screen === 'PLAYING' && snapshot.bannerMessage && (
               <div
-                className="pointer-events-none absolute top-1.5 left-1/2 -translate-x-1/2 z-10 px-3 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold tracking-wide shadow-md backdrop-blur-sm border max-w-[82%] truncate"
+                className="pointer-events-none absolute top-1 left-1/2 -translate-x-1/2 z-10 px-2.5 py-0.5 rounded-full text-[9px] sm:text-[10px] font-bold tracking-wide shadow backdrop-blur-sm border max-w-[78%] truncate"
                 style={{
                   backgroundColor:
                     snapshot.bannerTone === 'foul'
                       ? 'rgba(127, 29, 29, 0.85)'
                       : snapshot.bannerTone === 'good'
                       ? 'rgba(6, 78, 59, 0.85)'
-                      : 'rgba(15, 23, 42, 0.72)',
+                      : 'rgba(15, 23, 42, 0.68)',
                   borderColor:
                     snapshot.bannerTone === 'foul'
                       ? 'rgba(248, 113, 113, 0.45)'
@@ -1448,15 +1450,15 @@ export function App() {
               </div>
             )}
 
-            {/* Left Vertical Pull-Back Cue Stick Power Meter */}
-            <aside className="w-11 sm:w-14 shrink-0 flex flex-col items-center justify-center py-4 px-1 bg-gradient-to-r from-[#040a07] to-transparent z-10">
+            {/* Slim Left Pull-Back Cue Stick Power Meter */}
+            <aside className="w-8 sm:w-10 shrink-0 flex flex-col items-center justify-center py-2 px-0.5 bg-gradient-to-r from-[#0e1522] to-transparent z-10">
               <div
                 ref={powerBarRef}
                 onPointerDown={handlePowerPointerDown}
                 onPointerMove={handlePowerPointerMove}
                 onPointerUp={handlePowerPointerUp}
                 onPointerCancel={handlePowerPointerUp}
-                className={`relative w-8 sm:w-10 h-full max-h-[300px] rounded-xl border-2 border-[#b6894b]/75 bg-[#120b07]/90 shadow-[inset_0_4px_12px_rgba(0,0,0,0.8),0_4px_14px_rgba(0,0,0,0.5)] overflow-hidden flex justify-center touch-none cursor-ns-resize transition-opacity ${
+                className={`relative w-7 sm:w-8 h-full max-h-[300px] rounded-xl border-2 border-[#b6894b]/80 bg-[#120b07]/90 shadow-[inset_0_4px_10px_rgba(0,0,0,0.85),0_4px_12px_rgba(0,0,0,0.5)] overflow-hidden flex justify-center touch-none cursor-ns-resize transition-opacity ${
                   controlsLocked ? 'opacity-40 pointer-events-none' : 'opacity-100'
                 }`}
               >
@@ -1470,7 +1472,7 @@ export function App() {
                         : powerUi > 0.35
                         ? 'linear-gradient(to bottom, #22c55e, #f59e0b)'
                         : 'linear-gradient(to bottom, #10b981, #22c55e)',
-                    opacity: 0.48,
+                    opacity: 0.5,
                   }}
                 />
                 <div className="absolute inset-x-1 top-0 bottom-0 flex flex-col justify-between py-2 pointer-events-none opacity-35">
@@ -1479,26 +1481,27 @@ export function App() {
                   ))}
                 </div>
                 <div
-                  className="absolute left-1/2 -translate-x-1/2 w-2.5 sm:w-3 h-[76%] flex flex-col items-center pointer-events-none"
+                  className="absolute left-1/2 -translate-x-1/2 w-2 h-[76%] flex flex-col items-center pointer-events-none"
                   style={{ top: `${6 + powerUi * 64}%` }}
                 >
                   <div className="w-1.5 h-1.5 bg-sky-400 rounded-t-sm" />
                   <div className="w-1.5 h-2 bg-amber-50" />
-                  <div className="w-2 flex-1 bg-gradient-to-r from-[#d4a562] via-[#f6e0b5] to-[#9b6c30] rounded-b-sm shadow-md" />
-                  <div className="w-2.5 h-2 bg-emerald-400" />
-                  <div className="w-2.5 h-12 bg-gradient-to-r from-[#3e1e0d] via-[#6e3a1e] to-[#231006] rounded-b-md" />
+                  <div className="w-1.5 flex-1 bg-gradient-to-r from-[#d4a562] via-[#f6e0b5] to-[#9b6c30] rounded-b-sm shadow-md" />
+                  <div className="w-2 h-2 bg-emerald-400" />
+                  <div className="w-2 h-11 bg-gradient-to-r from-[#3e1e0d] via-[#6e3a1e] to-[#231006] rounded-b-md" />
                 </div>
                 {isChargingPower && powerUi > 0.04 && (
-                  <div className="absolute bottom-1 inset-x-0 text-center text-[9px] font-mono font-black text-white drop-shadow">
+                  <div className="absolute bottom-1 inset-x-0 text-center text-[8px] font-mono font-black text-white drop-shadow">
                     {effectiveDisplayedPowerPct}%
                   </div>
                 )}
               </div>
-              <span className="mt-1.5 text-[8px] sm:text-[9px] font-bold uppercase tracking-wider text-amber-200/75">
-                {isChargingPower ? `${effectiveDisplayedPowerPct}%` : `Max ${settings.cuePowerPercent}%`}
+              <span className="mt-1 text-[7px] font-bold uppercase tracking-tight text-amber-200/80">
+                {isChargingPower ? `${effectiveDisplayedPowerPct}%` : 'Pull'}
               </span>
             </aside>
 
+            {/* Full-Viewport Edge-to-Edge Live Pool Table Canvas */}
             <div ref={canvasWrapRef} className="flex-1 min-w-0 relative overflow-hidden">
               <canvas
                 ref={canvasRef}
@@ -1510,14 +1513,27 @@ export function App() {
               />
             </div>
 
-            <aside className="w-10 sm:w-12 shrink-0 flex flex-col items-center justify-center py-4 px-1 bg-gradient-to-l from-[#040a07] to-transparent z-10">
-              <div className="relative w-8 sm:w-9 h-full max-h-[300px] rounded-xl border-x-2 border-t-2 border-slate-400/55 bg-gradient-to-r from-zinc-900 via-zinc-800/90 to-zinc-950 shadow-[inset_0_0_12px_rgba(0,0,0,0.9),0_4px_12px_rgba(0,0,0,0.5)] flex flex-col-reverse items-center gap-1 py-1.5 overflow-hidden">
-                <div className="absolute inset-y-2 left-1/2 -translate-x-1/2 w-[3px] bg-white/10 rounded-full pointer-events-none" />
-                {pocketedTrayBalls.slice(-10).map((b) => (
+            {/* Slim Right Column: Quick Cues Switcher (matches screenshot!) + Chrome Ball Return Tray */}
+            <aside className="w-8 sm:w-9 shrink-0 flex flex-col items-center justify-between py-2 px-0.5 bg-gradient-to-l from-[#0e1522] to-transparent z-10 gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setCueModalFocusId(null);
+                  setActiveModal('cues');
+                }}
+                title="Switch Cue"
+                className="w-7 h-7 rounded-lg bg-gradient-to-b from-sky-500 to-blue-800 border border-sky-200/60 flex items-center justify-center text-xs shadow active:scale-95 transition shrink-0"
+              >
+                🥢
+              </button>
+
+              <div className="relative w-7 sm:w-8 flex-1 max-h-[255px] rounded-xl border-x-2 border-t-2 border-slate-400/55 bg-gradient-to-r from-zinc-900 via-zinc-800/90 to-zinc-950 shadow-[inset_0_0_10px_rgba(0,0,0,0.9),0_4px_10px_rgba(0,0,0,0.5)] flex flex-col-reverse items-center gap-0.5 py-1 overflow-hidden">
+                <div className="absolute inset-y-2 left-1/2 -translate-x-1/2 w-[2px] bg-white/10 rounded-full pointer-events-none" />
+                {pocketedTrayBalls.slice(-9).map((b) => (
                   <TrayBall key={b.id} ball={b} />
                 ))}
               </div>
-              <span className="mt-1.5 text-[8px] sm:text-[9px] font-mono font-bold text-slate-300/60">
+              <span className="text-[7px] font-mono font-bold text-slate-300/70">
                 {pocketedTrayBalls.length}/15
               </span>
             </aside>

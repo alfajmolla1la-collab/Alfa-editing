@@ -1,22 +1,22 @@
 import { BallSpeedMode, BallState, GameSettings, TableThemeId } from '../types/pool';
 
-// Standard 2:1 tournament table logical coordinates (scaled sharply to any Android viewport)
+// Standard 2:1 tournament table logical coordinates scaled to fill 100% of available landscape viewport
 export const TABLE_W = 1000;
 export const TABLE_H = 500;
-export const RAIL_THICKNESS = 54;
-export const BALL_R = 16;
+export const RAIL_THICKNESS = 42;
+export const BALL_R = 17;
 export const HEAD_STRING_X = 250;
 export const FOOT_SPOT_X = 740;
 export const FOOT_SPOT_Y = 250;
-export const MAX_SHOT_SPEED = 1320; // logical px / sec at Normal 100% power
-export const MIN_SHOT_SPEED = 95;
+export const MAX_SHOT_SPEED = 1380; // crisp, slightly livelier tournament shot force
+export const MIN_SHOT_SPEED = 105;
 
 export interface BallSpeedConfig {
   id: BallSpeedMode;
   label: string;
   shortLabel: string;
   speedMult: number;
-  dragPerFrame: number; // 60Hz rolling deceleration factor
+  dragPerFrame: number; // 60Hz natural rolling deceleration
   stopSpeed: number;
   railRestitution: number;
 }
@@ -25,37 +25,37 @@ export const BALL_SPEED_CONFIGS: Record<BallSpeedMode, BallSpeedConfig> = {
   slow: {
     id: 'slow',
     label: 'Slow',
-    shortLabel: '0.75×',
-    speedMult: 0.76,
+    shortLabel: '0.85×',
+    speedMult: 0.86,
     dragPerFrame: 0.9885,
     stopSpeed: 5.5,
-    railRestitution: 0.79,
+    railRestitution: 0.80,
   },
   normal: {
     id: 'normal',
     label: 'Normal',
-    shortLabel: '1.0×',
-    speedMult: 1.0,
-    dragPerFrame: 0.9855,
-    stopSpeed: 6.5,
-    railRestitution: 0.81,
+    shortLabel: '1.12×',
+    speedMult: 1.12,
+    dragPerFrame: 0.9870,
+    stopSpeed: 6.0,
+    railRestitution: 0.82,
   },
   fast: {
     id: 'fast',
     label: 'Fast',
-    shortLabel: '1.35×',
-    speedMult: 1.35,
-    dragPerFrame: 0.9875,
-    stopSpeed: 7.5,
-    railRestitution: 0.83,
+    shortLabel: '1.38×',
+    speedMult: 1.38,
+    dragPerFrame: 0.9885,
+    stopSpeed: 6.8,
+    railRestitution: 0.84,
   },
   ultra_fast: {
     id: 'ultra_fast',
-    label: 'Ultra Fast',
-    shortLabel: '1.75×',
-    speedMult: 1.75,
+    label: 'Fast+',
+    shortLabel: '1.60×',
+    speedMult: 1.60,
     dragPerFrame: 0.9895,
-    stopSpeed: 9.0,
+    stopSpeed: 7.5,
     railRestitution: 0.85,
   },
 };
@@ -70,10 +70,10 @@ export interface PocketDef {
 
 export const POCKETS: PocketDef[] = [
   { id: 0, x: 4, y: 4, radius: 33, isCorner: true },
-  { id: 1, x: TABLE_W / 2, y: -6, radius: 31, isCorner: false },
+  { id: 1, x: TABLE_W / 2, y: -5, radius: 31, isCorner: false },
   { id: 2, x: TABLE_W - 4, y: 4, radius: 33, isCorner: true },
   { id: 3, x: 4, y: TABLE_H - 4, radius: 33, isCorner: true },
-  { id: 4, x: TABLE_W / 2, y: TABLE_H + 6, radius: 31, isCorner: false },
+  { id: 4, x: TABLE_W / 2, y: TABLE_H + 5, radius: 31, isCorner: false },
   { id: 5, x: TABLE_W - 4, y: TABLE_H - 4, radius: 33, isCorner: true },
 ];
 
@@ -85,7 +85,7 @@ export interface BallStyle {
 }
 
 export const BALL_STYLES: Record<number, BallStyle> = {
-  0: { id: 0, color: '#F5F5F0', label: '', isStripe: false },
+  0: { id: 0, color: '#F9F9F5', label: '', isStripe: false },
   1: { id: 1, color: '#F5C400', label: '1', isStripe: false },
   2: { id: 2, color: '#1458C4', label: '2', isStripe: false },
   3: { id: 3, color: '#D62828', label: '3', isStripe: false },
@@ -93,7 +93,7 @@ export const BALL_STYLES: Record<number, BallStyle> = {
   5: { id: 5, color: '#F26419', label: '5', isStripe: false },
   6: { id: 6, color: '#0E7C3A', label: '6', isStripe: false },
   7: { id: 7, color: '#7F1D1D', label: '7', isStripe: false },
-  8: { id: 8, color: '#141518', label: '8', isStripe: false },
+  8: { id: 8, color: '#111216', label: '8', isStripe: false },
   9: { id: 9, color: '#F5C400', label: '9', isStripe: true },
   10: { id: 10, color: '#1458C4', label: '10', isStripe: true },
   11: { id: 11, color: '#D62828', label: '11', isStripe: true },
@@ -112,57 +112,65 @@ export interface TableThemeConfig {
   cushionColor: string;
   railWoodOuter: string;
   railWoodInner: string;
+  railGrain: string;
   trimGold: string;
+  trimHighlight: string;
   bgOuter: string;
   bgInner: string;
 }
 
 export const TABLE_THEMES: Record<TableThemeId, TableThemeConfig> = {
-  emerald: {
-    id: 'emerald',
-    label: 'Classic Green',
-    feltBase: '#0E6B38',
-    feltCenter: '#188E4A',
-    feltEdge: '#073F21',
-    cushionColor: '#0A552C',
-    railWoodOuter: '#4D2614',
-    railWoodInner: '#783C1E',
-    trimGold: '#D4A843',
-    bgOuter: '#06120C',
-    bgInner: '#10241A',
-  },
   tour_blue: {
     id: 'tour_blue',
     label: 'Pro Blue',
-    feltBase: '#1C5E8A',
-    feltCenter: '#2A82B5',
-    feltEdge: '#0E3654',
-    cushionColor: '#164B6E',
-    railWoodOuter: '#5A1B1E',
-    railWoodInner: '#82292D',
-    trimGold: '#C9B27C',
-    bgOuter: '#0A101B',
-    bgInner: '#152236',
+    feltBase: '#1F73A6',
+    feltCenter: '#3CA4D6',
+    feltEdge: '#10496E',
+    cushionColor: '#15547A',
+    railWoodOuter: '#5D181A',
+    railWoodInner: '#9B2C2E',
+    railGrain: 'rgba(35,6,6,0.28)',
+    trimGold: '#8FA2B2',
+    trimHighlight: '#DCE6F0',
+    bgOuter: '#141B29',
+    bgInner: '#24314A',
+  },
+  emerald: {
+    id: 'emerald',
+    label: 'Classic Green',
+    feltBase: '#0F743D',
+    feltCenter: '#1EA657',
+    feltEdge: '#074422',
+    cushionColor: '#0A552C',
+    railWoodOuter: '#4D2312',
+    railWoodInner: '#824020',
+    railGrain: 'rgba(30,12,4,0.26)',
+    trimGold: '#C99F42',
+    trimHighlight: '#F2DE9F',
+    bgOuter: '#0D1916',
+    bgInner: '#182D26',
   },
   obsidian: {
     id: 'obsidian',
     label: 'Midnight Slate',
-    feltBase: '#1B2D26',
-    feltCenter: '#264237',
-    feltEdge: '#0E1915',
-    cushionColor: '#13241E',
-    railWoodOuter: '#202226',
-    railWoodInner: '#34383F',
-    trimGold: '#22C55E',
-    bgOuter: '#050807',
-    bgInner: '#0D1713',
+    feltBase: '#1B312B',
+    feltCenter: '#2A4E43',
+    feltEdge: '#0E1A16',
+    cushionColor: '#142620',
+    railWoodOuter: '#1F2228',
+    railWoodInner: '#3A404B',
+    railGrain: 'rgba(0,0,0,0.26)',
+    trimGold: '#7C8794',
+    trimHighlight: '#CBD5E1',
+    bgOuter: '#090D12',
+    bgInner: '#141C26',
   },
 };
 
 export const DEFAULT_GAME_SETTINGS: GameSettings = {
   mode: 'vs_ai',
   aiDifficulty: 'medium',
-  tableTheme: 'emerald',
+  tableTheme: 'tour_blue',
   graphicsQuality: 'balanced',
   ballSpeed: 'normal',
   cuePowerPercent: 100,
@@ -215,8 +223,8 @@ export function createInitialRack(): BallState[] {
     6, 13, 14, 7, 15,
   ];
 
-  const dx = BALL_R * Math.sqrt(3) + 0.4;
-  const dy = BALL_R * 2 + 0.4;
+  const dx = BALL_R * Math.sqrt(3) + 0.35;
+  const dy = BALL_R * 2 + 0.35;
   let idx = 0;
 
   for (let row = 0; row < 5; row++) {
