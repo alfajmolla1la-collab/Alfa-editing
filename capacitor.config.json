@@ -1,13 +1,13 @@
 {
   "appId": "com.alfa.editorpro",
-  "appName": "ALFAJ GAME SPACE",
+  "appName": "ALFAJ 8 Ball Pool",
   "webDir": "dist",
   "server": {
     "androidScheme": "https"
   },
   "android": {
     "allowMixedContent": false,
-    "backgroundColor": "#070D0A",
+    "backgroundColor": "#07120D",
     "captureInput": true,
     "webContentsDebuggingEnabled": false
   }

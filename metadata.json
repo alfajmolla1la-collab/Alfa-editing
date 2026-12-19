@@ -1,6 +1,6 @@
 {
-  "name": "ALFAJ GAME SPACE",
-  "description": "ALFAJ GAME SPACE — YOUR GAMING WORLD. Dedicated 8 Ball Pool gaming launcher, live device performance dashboard, quick gaming tools, and session tracker designed for smooth OpenGL ES Android devices.",
+  "name": "ALFAJ 8 Ball Pool",
+  "description": "ALFAJ 8 Ball Pool — Playable 3D-shaded billiards game with complete 8-ball rules, realistic physics & cue spin, AI opponents (Easy/Medium/Hard), 2-player local mode, practice mode, and low-graphics fallback support.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   android-release:
-    name: Build & Publish ALFAJ GAME SPACE Android Release
+    name: Build & Publish ALFAJ 8 Ball Pool Android Release
     runs-on: ubuntu-latest
 
     steps:
@@ -83,7 +83,7 @@ jobs:
               -alias "alfa-editor-pro" \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -storepass "$CI_PASS" -keypass "$CI_PASS" \
-              -dname "CN=ALFAJ GAME SPACE, OU=Mobile, O=ALFAJ Studio, L=Kolkata, ST=WB, C=IN"
+              -dname "CN=ALFAJ 8 Ball Pool, OU=Mobile, O=ALFAJ Studio, L=Kolkata, ST=WB, C=IN"
             echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
             echo "ANDROID_KEYSTORE_PASSWORD=$CI_PASS" >> "$GITHUB_ENV"
             echo "ANDROID_KEY_ALIAS=alfa-editor-pro" >> "$GITHUB_ENV"
@@ -111,35 +111,35 @@ jobs:
             "$APKSIGNER" verify --verbose "$APK_SRC"
           fi
 
-          TAG_VER="v4.0.${{ github.run_number }}"
-          cp "$APK_SRC" "release-outputs/ALFAJ-GAME-SPACE-${TAG_VER}.apk"
-          cp "$AAB_SRC" "release-outputs/ALFAJ-GAME-SPACE-${TAG_VER}.aab"
+          TAG_VER="v5.0.${{ github.run_number }}"
+          cp "$APK_SRC" "release-outputs/ALFAJ-8-BALL-POOL-${TAG_VER}.apk"
+          cp "$AAB_SRC" "release-outputs/ALFAJ-8-BALL-POOL-${TAG_VER}.aab"
           ls -lh release-outputs/
 
       - name: Upload APK & AAB Workflow Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: alfaj-game-space-android-${{ github.run_number }}
+          name: alfaj-8ball-pool-android-${{ github.run_number }}
           path: release-outputs/*
           retention-days: 90
 
       - name: Publish GitHub Release (APK & AAB)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v4.0.${{ github.run_number }}
-          name: ALFAJ GAME SPACE v4.0.${{ github.run_number }}
+          tag_name: v5.0.${{ github.run_number }}
+          name: ALFAJ 8 Ball Pool v5.0.${{ github.run_number }}
           draft: false
           prerelease: false
           body: |
-            ## ALFAJ GAME SPACE — YOUR GAMING WORLD (v4.0.${{ github.run_number }})
+            ## ALFAJ 8 Ball Pool — Full Playable Release (v5.0.${{ github.run_number }})
 
-            - **Direct Android Install:** Download `ALFAJ-GAME-SPACE-v4.0.${{ github.run_number }}.apk`
-            - **Google Play Store Bundle:** `ALFAJ-GAME-SPACE-v4.0.${{ github.run_number }}.aab`
+            - **Direct Android Install:** Download `ALFAJ-8-BALL-POOL-v5.0.${{ github.run_number }}.apk`
+            - **Google Play Store Bundle:** `ALFAJ-8-BALL-POOL-v5.0.${{ github.run_number }}.aab`
             - **Package ID:** `com.alfa.editorpro`
-            - **Graphics Compatibility:** OpenGL ES 2.0/3.2 (Mali-G57 MC2 supported, Vulkan 1.3 not required, fallback graphics mode included)
+            - **Graphics Compatibility:** OpenGL ES safe Canvas 2D with 3D quaternion ball shading & Low-Graphics Fallback Mode (Mali-G57 MC2 supported, no Vulkan 1.3 required)
             - **Signing Mode:** `${{ env.SIGNING_MODE }}`
           files: |
-            release-outputs/ALFAJ-GAME-SPACE-v4.0.${{ github.run_number }}.apk
-            release-outputs/ALFAJ-GAME-SPACE-v4.0.${{ github.run_number }}.aab
+            release-outputs/ALFAJ-8-BALL-POOL-v5.0.${{ github.run_number }}.apk
+            release-outputs/ALFAJ-8-BALL-POOL-v5.0.${{ github.run_number }}.aab
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

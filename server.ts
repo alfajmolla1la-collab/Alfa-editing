@@ -10,14 +10,13 @@ async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
 
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '512kb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({
       status: 'ok',
-      app: 'ALFAJ GAME SPACE',
-      tagline: 'YOUR GAMING WORLD',
-      graphicsProfile: 'OpenGL ES Compatible (Fallback Ready)',
+      app: 'ALFAJ 8 Ball Pool',
+      graphicsProfile: 'Canvas 2D / 3D Quaternion Shading (OpenGL ES safe, Low-Fallback included)',
     });
   });
 
@@ -37,7 +36,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`ALFAJ GAME SPACE server running on http://0.0.0.0:${PORT}`);
+    console.log(`ALFAJ 8 Ball Pool server running on http://0.0.0.0:${PORT}`);
   });
 }
 

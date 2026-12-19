@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">ALFAJ GAME SPACE</string>
-    <string name="title_activity_main">ALFAJ GAME SPACE</string>
+    <string name="app_name">ALFAJ 8 Ball Pool</string>
+    <string name="title_activity_main">ALFAJ 8 Ball Pool</string>
     <string name="package_name">com.alfa.editorpro</string>
     <string name="custom_url_scheme">com.alfa.editorpro</string>
 </resources>
