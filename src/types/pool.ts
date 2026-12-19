@@ -217,6 +217,12 @@ export interface PlayerStats {
   uid: string;
   sid: string;
   avatarId: string;
+  unlockedAvatarIds: string[];
+  bannerId: string;
+  unlockedBannerIds: string[];
+  frameId: string;
+  unlockedFrameIds: string[];
+  schemaVersion: number;
   rings: string[]; // tour IDs or special ring IDs won
   equippedRingId: string | null;
   ringWinsByTour: Record<string, number>;

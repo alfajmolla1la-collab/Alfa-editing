@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Menu, Volume2, VolumeX, Gauge, Minus, Plus, RotateCw } from 'lucide-react';
+import { Menu, Volume2, VolumeX, Gauge, Minus, Plus, RotateCw, X } from 'lucide-react';
 import {
   AppScreen,
   BallGroup,
@@ -49,9 +49,11 @@ import {
   getEffectiveCueStats,
 } from './game/cueCatalog';
 import {
+  AVATAR_OPTIONS,
   DAILY_REWARDS_TABLE,
   POOL_PASS_MAX_XP,
   POOL_PASS_PREMIUM_COST_CASH,
+  PROFILE_FRAMES,
   SEASON_PASS_TIERS,
   SPECIAL_RINGS,
   TOUR_ARENAS,
@@ -116,7 +118,7 @@ function createFreshMatch(
     : tour
     ? `${tour.ringBadge} AI (${diffLabel})`
     : isAiMode
-    ? `ALFAJ AI (${diffLabel})`
+    ? `8 Ball King AI (${diffLabel})`
     : settings.player2Name.trim() || 'Player 2';
 
   return {
@@ -280,6 +282,8 @@ export function App() {
   const powerRef = useRef<number>(0);
   const activeSpinRef = useRef<SpinOffset>({ x: 0, y: 0 });
   const shotInProgressRef = useRef<boolean>(false);
+  const shotElapsedRef = useRef<number>(0);
+  const currentTourRef = useRef<TourArena | null>(null);
   const shotRecordRef = useRef<ShotRecord | null>(null);
   const pocketOrderRef = useRef<number>(1);
   const ballInHandValidRef = useRef<boolean>(true);
@@ -391,7 +395,7 @@ export function App() {
           const p2 = isPractice
             ? 'Practice'
             : isAiMode
-            ? `ALFAJ AI (${next.aiDifficulty.toUpperCase()})`
+            ? `8 Ball King AI (${next.aiDifficulty.toUpperCase()})`
             : next.player2Name.trim() || 'Player 2';
           const updated: MatchSnapshot = {
             ...snap,
@@ -431,6 +435,7 @@ export function App() {
       poolAudio.unlock();
       const targetMode = opts?.mode ?? settingsRef.current.mode;
       const tour = opts?.tour ?? null;
+      currentTourRef.current = tour;
 
       // Apply tour felt theme & difficulty cleanly without mutating user defaults unexpectedly
       const nextSettings: GameSettings = {
@@ -465,6 +470,7 @@ export function App() {
       spinRef.current = { x: 0, y: 0 };
       activeSpinRef.current = { x: 0, y: 0 };
       shotInProgressRef.current = false;
+      shotElapsedRef.current = 0;
       shotRecordRef.current = null;
       pocketOrderRef.current = 1;
       ballInHandValidRef.current = true;
@@ -500,6 +506,20 @@ export function App() {
     [showToast, startMatch]
   );
 
+  const handleRematch = useCallback(() => {
+    const activeTour = currentTourRef.current;
+    if (activeTour) {
+      if (statsRef.current.coins < activeTour.entryFee) {
+        showToast(`Need ${formatChips(activeTour.entryFee)} coins — launched Free Practice!`);
+        startMatch({ mode: 'practice', tour: null });
+        return;
+      }
+      startMatch({ mode: 'vs_ai', tour: activeTour });
+      return;
+    }
+    startMatch({ mode: settingsRef.current.mode, tour: null });
+  }, [showToast, startMatch]);
+
   const executeShot = useCallback(
     (angle: number, power01: number, shotSpin: SpinOffset) => {
       const snap = snapshotRef.current;
@@ -532,6 +552,7 @@ export function App() {
         shooter: snap.currentPlayer,
       };
       shotInProgressRef.current = true;
+      shotElapsedRef.current = 0;
       setBallsMovingUi(true);
       setShowSpinPopover(false);
 
@@ -572,6 +593,7 @@ export function App() {
     const prev = snapshotRef.current;
     const record = shotRecordRef.current;
     shotInProgressRef.current = false;
+    shotElapsedRef.current = 0;
     shotRecordRef.current = null;
     setBallsMovingUi(false);
 
@@ -600,6 +622,7 @@ export function App() {
       const tour = prev.tourId ? TOUR_ARENAS.find((t) => t.id === prev.tourId) ?? null : null;
 
       let coinsDelta = 0;
+      let displayCoinsDelta = 0;
       let trophiesDelta = 0;
       let xpEarned = isPractice ? 60 : isHumanWin ? 140 : 45;
       let ringEarnedName: string | null = null;
@@ -611,13 +634,17 @@ export function App() {
       if (!isPractice) {
         if (isHumanWin) {
           coinsDelta = tour ? prev.prizeCoins || tour.prize : Math.max(2000, prev.prizeCoins);
+          displayCoinsDelta = coinsDelta;
           trophiesDelta = tour ? tour.trophyWin : 15;
         } else {
-          coinsDelta = tour ? -(prev.entryFee || tour.entryFee) : 0;
+          // Entry fee was already deducted at match start in startMatch(); do NOT double-charge wallet!
+          coinsDelta = 0;
+          displayCoinsDelta = tour ? -(prev.entryFee || tour.entryFee) : 0;
           trophiesDelta = tour ? -tour.trophyLoss : 0;
         }
       } else {
         coinsDelta = 500;
+        displayCoinsDelta = 500;
       }
 
       if (!alreadyProcessed) {
@@ -669,7 +696,7 @@ export function App() {
                 result: isHumanWin ? 'win' : 'loss',
                 entryFee: prev.entryFee,
                 prizeCoins: prev.prizeCoins,
-                coinsDelta,
+                coinsDelta: displayCoinsDelta,
                 ballsPocketed: resolved.pocketedCount[0],
                 shotsTaken: resolved.shotsTaken,
                 foulsCommitted: resolved.foulsCommitted,
@@ -708,7 +735,7 @@ export function App() {
 
       resolved.gameOver = {
         ...resolved.gameOver,
-        coinsDelta,
+        coinsDelta: displayCoinsDelta,
         trophiesDelta,
         xpEarned,
         ringEarnedName,
@@ -759,7 +786,11 @@ export function App() {
     const cue = snap.balls.find((b) => b.id === 0);
     if (!cue || cue.pocketed) return;
     const { tx, ty } = clientToTable(e.clientX, e.clientY);
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Android WebView safety fallback
+    }
     if (snap.ballInHand && Math.hypot(tx - cue.x, ty - cue.y) <= BALL_R * 3.0) {
       draggingCueBallRef.current = true;
       return;
@@ -829,11 +860,23 @@ export function App() {
 
   useEffect(() => () => stopFineAim(), [stopFineAim]);
 
+  const cancelPowerCharge = useCallback(() => {
+    powerBarDraggingRef.current = false;
+    spaceChargingRef.current = false;
+    powerRef.current = 0;
+    setPowerUi(0);
+    setIsChargingPower(false);
+  }, []);
+
   const handlePowerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     poolAudio.unlock();
     if (!isHumanTurn()) return;
     e.stopPropagation();
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Android WebView safety fallback
+    }
     powerBarDraggingRef.current = true;
     powerBarStartYRef.current = e.clientY;
     powerRef.current = 0;
@@ -855,15 +898,28 @@ export function App() {
   const handlePowerPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!powerBarDraggingRef.current) return;
     e.stopPropagation();
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore release errors on WebView
+    }
     powerBarDraggingRef.current = false;
     const releasePower = powerRef.current;
     if (releasePower >= 0.05 && isHumanTurn()) {
       executeShot(aimAngleRef.current, releasePower, spinRef.current);
     } else {
-      powerRef.current = 0;
-      setPowerUi(0);
-      setIsChargingPower(false);
+      cancelPowerCharge();
     }
+  };
+
+  const handlePowerPointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
+    cancelPowerCharge();
   };
 
   // Keyboard desktop helpers
@@ -968,6 +1024,7 @@ export function App() {
       }
 
       if (curScreen === 'PLAYING' && shotInProgressRef.current) {
+        shotElapsedRef.current += dt;
         const events = stepPhysics(
           snap.balls,
           dt,
@@ -981,6 +1038,23 @@ export function App() {
         if (events.pocketedThisStep.length > 0) {
           poolAudio.playPocketDrop();
           setSnapshot((prev) => ({ ...prev, balls: [...prev.balls] }));
+        }
+        // Stuck-ball safety guard: prevent any turn from hanging indefinitely on micro-oscillation
+        if (shotElapsedRef.current > 7.5) {
+          let maxSpd = 0;
+          for (const b of snap.balls) {
+            if (!b.pocketed) {
+              const spd = Math.hypot(b.vx, b.vy);
+              if (spd > maxSpd) maxSpd = spd;
+            }
+          }
+          if (maxSpd < 22) {
+            for (const b of snap.balls) {
+              b.vx = 0;
+              b.vy = 0;
+            }
+            activeSpinRef.current = { x: 0, y: 0 };
+          }
         }
         if (!isAnyBallMoving(snap.balls)) finishShotAndResolve();
       }
@@ -1252,11 +1326,37 @@ export function App() {
               equippedRingId: tier.premiumRingId,
             }
           : {}),
+        ...(tier.premiumAvatarId
+          ? {
+              unlockedAvatarIds: Array.from(
+                new Set([...(prev.unlockedAvatarIds ?? []), tier.premiumAvatarId])
+              ),
+              avatarId: tier.premiumAvatarId,
+            }
+          : {}),
+        ...(tier.premiumBannerId
+          ? {
+              unlockedBannerIds: Array.from(
+                new Set([...(prev.unlockedBannerIds ?? []), tier.premiumBannerId])
+              ),
+              bannerId: tier.premiumBannerId,
+            }
+          : {}),
+        ...(tier.premiumFrameId
+          ? {
+              unlockedFrameIds: Array.from(
+                new Set([...(prev.unlockedFrameIds ?? []), tier.premiumFrameId])
+              ),
+              frameId: tier.premiumFrameId,
+            }
+          : {}),
       }));
       poolAudio.playWinFanfare();
       showToast(
         tier.premiumRingId
-          ? `Pool Pass Tier ${tierNum}: Unlocked & Equipped Table Ring!`
+          ? `Pool Pass Tier ${tierNum}: Unlocked & Equipped Table Ring & Cosmetics!`
+          : tier.premiumAvatarId || tier.premiumBannerId || tier.premiumFrameId
+          ? `Pool Pass Tier ${tierNum}: Unlocked New Profile Cosmetics!`
           : `Pool Pass Tier ${tierNum} Premium Claimed!`
       );
     }
@@ -1443,7 +1543,18 @@ export function App() {
             setActiveModal('cues');
           }}
           onUpdateName={(name) => updateSettings({ player1Name: name })}
-          onSelectAvatar={(avatarId) => commitStats((prev) => ({ ...prev, avatarId }))}
+          onSelectAvatar={(avatarId) => {
+            commitStats((prev) => ({ ...prev, avatarId }));
+            showToast('Avatar updated!');
+          }}
+          onSelectBanner={(bannerId) => {
+            commitStats((prev) => ({ ...prev, bannerId }));
+            showToast('Profile banner equipped!');
+          }}
+          onSelectFrame={(frameId) => {
+            commitStats((prev) => ({ ...prev, frameId }));
+            showToast('Profile frame equipped!');
+          }}
           onClaimMilestone={handleClaimMilestone}
           onImportProgress={(importedStats, importedSettings) => {
             statsRef.current = importedStats;
@@ -1675,7 +1786,7 @@ export function App() {
                 onPointerDown={handlePowerPointerDown}
                 onPointerMove={handlePowerPointerMove}
                 onPointerUp={handlePowerPointerUp}
-                onPointerCancel={handlePowerPointerUp}
+                onPointerCancel={handlePowerPointerCancel}
                 className={`relative w-7 sm:w-8 h-full max-h-[300px] rounded-xl border-2 border-[#b6894b]/80 bg-[#120b07]/90 shadow-[inset_0_4px_10px_rgba(0,0,0,0.85),0_4px_12px_rgba(0,0,0,0.5)] overflow-hidden flex justify-center touch-none cursor-ns-resize transition-opacity ${
                   controlsLocked ? 'opacity-40 pointer-events-none' : 'opacity-100'
                 }`}
@@ -1714,9 +1825,25 @@ export function App() {
                   </div>
                 )}
               </div>
-              <span className="mt-1 text-[7px] font-bold uppercase tracking-tight text-amber-200/80">
-                {isChargingPower ? `${effectiveDisplayedPowerPct}%` : 'Pull'}
-              </span>
+              {isChargingPower && powerUi >= 0.04 ? (
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    cancelPowerCharge();
+                  }}
+                  title="Cancel shot"
+                  aria-label="Cancel shot"
+                  className="mt-1 px-1 py-0.5 rounded bg-rose-600/90 border border-rose-300/70 text-[7px] font-black text-white flex items-center gap-0.5 shadow active:scale-90 transition"
+                >
+                  <X className="w-2.5 h-2.5 stroke-[3]" />
+                  Stop
+                </button>
+              ) : (
+                <span className="mt-1 text-[7px] font-bold uppercase tracking-tight text-amber-200/80">
+                  Pull
+                </span>
+              )}
             </aside>
 
             {/* Full-Viewport Edge-to-Edge Live Pool Table Canvas */}
@@ -1793,7 +1920,10 @@ export function App() {
       {showSpinPopover && (
         <SpinControlPopover
           spin={spin}
-          onChange={setSpin}
+          onChange={(nextSpin) => {
+            spinRef.current = nextSpin;
+            setSpin(nextSpin);
+          }}
           onClose={() => setShowSpinPopover(false)}
         />
       )}
@@ -1808,7 +1938,7 @@ export function App() {
             setSettingsOpenFromLobby(false);
             if (screen === 'PAUSED') setScreen('PLAYING');
           }}
-          onRestart={() => startMatch()}
+          onRestart={handleRematch}
           onMainMenu={() => {
             resetAiState();
             setShowSpinPopover(false);
@@ -1823,7 +1953,7 @@ export function App() {
         <GameOverModal
           summary={snapshot.gameOver}
           stats={stats}
-          onPlayAgain={() => startMatch()}
+          onPlayAgain={handleRematch}
           onMainMenu={() => {
             resetAiState();
             setShowSpinPopover(false);
@@ -1933,10 +2063,31 @@ export function App() {
             </div>
             <div className="flex items-center justify-around my-4">
               <div className="flex flex-col items-center">
-                <div className="w-14 h-14 rounded-2xl bg-emerald-500 border-2 border-lime-300 flex items-center justify-center text-lg font-black">
-                  {makeInitials(settings.player1Name || 'Alfaj', 'P1')}
-                </div>
-                <span className="text-xs font-extrabold mt-1">{settings.player1Name || 'Alfaj'}</span>
+                {(() => {
+                  const pAvatar = AVATAR_OPTIONS.find((a) => a.id === stats.avatarId) ?? AVATAR_OPTIONS[0];
+                  const pFrame = PROFILE_FRAMES.find((f) => f.id === stats.frameId) ?? PROFILE_FRAMES[0];
+                  return (
+                    <div
+                      className={`w-14 h-14 rounded-2xl border-2 overflow-hidden flex items-center justify-center text-lg font-black ${pFrame.borderClass}`}
+                      style={{
+                        background: `linear-gradient(135deg, ${pAvatar.bgFrom}, ${pAvatar.bgTo})`,
+                        boxShadow: `0 0 16px ${pFrame.glow}`,
+                      }}
+                    >
+                      {pAvatar.imageUrl ? (
+                        <img
+                          src={pAvatar.imageUrl}
+                          alt={pAvatar.label}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        pAvatar.symbol
+                      )}
+                    </div>
+                  );
+                })()}
+                <span className="text-xs font-extrabold mt-1">{settings.player1Name || 'Player'}</span>
               </div>
               <div className="text-center">
                 <div className="text-xl font-black text-amber-300">VS</div>
@@ -2004,7 +2155,7 @@ export function App() {
               Rotate to Landscape (16:9)
             </h2>
             <p className="text-xs text-white/65 mt-1 max-w-[260px]">
-              ALFAJ 8 Ball Pool is designed for full-screen horizontal landscape gameplay.
+              8 Ball King is designed for full-screen horizontal landscape gameplay.
             </p>
           </div>
           <button

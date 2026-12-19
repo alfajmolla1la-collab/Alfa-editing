@@ -110,7 +110,13 @@ export const MatchLobbyCarousel: React.FC<MatchLobbyCarouselProps> = ({
           const effectivePrize = effectiveEntry * 2;
           const canAfford = stats.coins >= effectiveEntry;
           const pct = Math.min(100, Math.round((curTrophies / arena.trophyTarget) * 100));
-          const isHighStake = arena.id === 'table-1m' || arena.id === 'table-5m' || arena.id === 'table-10m';
+          const isMidHighStake = arena.id === 'table-1m' || arena.id === 'table-5m' || arena.id === 'table-10m';
+          const isUltraHighStake = arena.id === 'table-50m' || arena.id === 'table-100m' || arena.id === 'table-200m';
+          const stakeChoices = isUltraHighStake
+            ? [50_000_000, 100_000_000, 200_000_000]
+            : isMidHighStake
+            ? [1_000_000, 5_000_000, 10_000_000]
+            : null;
 
           return (
             <div
@@ -169,9 +175,9 @@ export const MatchLobbyCarousel: React.FC<MatchLobbyCarouselProps> = ({
                 <div className="flex items-center justify-center gap-1 mt-0.5 text-[10px] font-bold text-white/85">
                   <span>Entry: {formatChips(effectiveEntry)} · {arena.aiDifficulty.toUpperCase()}</span>
                 </div>
-                {isHighStake && onSetEntryFee && (
+                {stakeChoices && onSetEntryFee && (
                   <div className="flex items-center justify-center gap-1 mt-1">
-                    {[1_000_000, 5_000_000, 10_000_000].map((fee) => (
+                    {stakeChoices.map((fee) => (
                       <button
                         key={fee}
                         type="button"

@@ -106,6 +106,19 @@ function findPocketCapture(x: number, y: number) {
   return null;
 }
 
+function findNearestPocket(x: number, y: number) {
+  let best = POCKETS[0];
+  let bestD = Infinity;
+  for (const p of POCKETS) {
+    const d = Math.hypot(x - p.x, y - p.y);
+    if (d < bestD) {
+      bestD = d;
+      best = p;
+    }
+  }
+  return best;
+}
+
 function isInPocketOpening(x: number, y: number): boolean {
   if (x < 40 && y < 40) return true;
   if (x > TABLE_W - 40 && y < 40) return true;
@@ -245,8 +258,24 @@ export function stepPhysics(
           }
         }
       } else {
-        b.x = Math.max(-20, Math.min(TABLE_W + 20, b.x));
-        b.y = Math.max(-20, Math.min(TABLE_H + 20, b.y));
+        // Inside pocket mouth throat: cleanly drop if reaching outer wall edge instead of trapping
+        if (b.x <= 4 || b.x >= TABLE_W - 4 || b.y <= 4 || b.y >= TABLE_H - 4) {
+          const nearest = findNearestPocket(b.x, b.y);
+          b.sinking = true;
+          b.sinkProgress = 0;
+          b.sinkPocketX = nearest.x;
+          b.sinkPocketY = nearest.y;
+          events.pocketedThisStep.push(b.id);
+          if (shotRecord) {
+            if (b.id === 0) shotRecord.scratched = true;
+            else if (!shotRecord.pocketedBallIds.includes(b.id)) {
+              shotRecord.pocketedBallIds.push(b.id);
+            }
+          }
+          continue;
+        }
+        b.x = Math.max(-8, Math.min(TABLE_W + 8, b.x));
+        b.y = Math.max(-8, Math.min(TABLE_H + 8, b.y));
       }
     }
 

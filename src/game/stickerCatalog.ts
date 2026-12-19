@@ -6,7 +6,11 @@ export type TableStickerId =
   | 'clover'
   | 'dragon'
   | 'lightning'
-  | 'star';
+  | 'star'
+  | 'phoenix'
+  | 'diamond'
+  | 'trophy_cup'
+  | 'skull_king';
 
 export interface TableStickerDef {
   id: TableStickerId;
@@ -99,6 +103,46 @@ export const TABLE_STICKERS: TableStickerDef[] = [
     priceCoins: 2500000,
     priceCash: 0,
     unlockHint: '2.5M Coins',
+  },
+  {
+    id: 'diamond',
+    name: 'Ice Diamond',
+    subtitle: '100M crystal pro crest',
+    emoji: '💎',
+    accent: '#38BDF8',
+    priceCoins: 3500000,
+    priceCash: 0,
+    unlockHint: '3.5M Coins or Pool Pass',
+  },
+  {
+    id: 'phoenix',
+    name: 'Golden Phoenix',
+    subtitle: 'Mythic blazing wings',
+    emoji: '🦅',
+    accent: '#FB923C',
+    priceCoins: 5000000,
+    priceCash: 0,
+    unlockHint: '5M Coins or Pool Pass',
+  },
+  {
+    id: 'trophy_cup',
+    name: 'King Trophy',
+    subtitle: '200M championship cup',
+    emoji: '🏆',
+    accent: '#FACC15',
+    priceCoins: 8000000,
+    priceCash: 0,
+    unlockHint: '8M Coins or Pool Pass',
+  },
+  {
+    id: 'skull_king',
+    name: 'Phantom King',
+    subtitle: 'Dark crowned ace seal',
+    emoji: '💀',
+    accent: '#C084FC',
+    priceCoins: 6000000,
+    priceCash: 0,
+    unlockHint: '6M Coins',
   },
 ];
 
@@ -310,17 +354,84 @@ export function drawStickerDecal(
       ctx.fill();
       break;
     }
+
+    case 'diamond': {
+      ctx.fillStyle = '#38BDF8';
+      ctx.beginPath();
+      ctx.moveTo(0, -radius * 0.65);
+      ctx.lineTo(radius * 0.56, -radius * 0.12);
+      ctx.lineTo(0, radius * 0.68);
+      ctx.lineTo(-radius * 0.56, -radius * 0.12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#E0F2FE';
+      ctx.beginPath();
+      ctx.moveTo(0, -radius * 0.65);
+      ctx.lineTo(radius * 0.28, -radius * 0.12);
+      ctx.lineTo(-radius * 0.28, -radius * 0.12);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
+
+    case 'phoenix': {
+      ctx.fillStyle = '#F97316';
+      ctx.beginPath();
+      ctx.moveTo(0, -radius * 0.62);
+      ctx.lineTo(radius * 0.72, -radius * 0.18);
+      ctx.lineTo(radius * 0.28, radius * 0.16);
+      ctx.lineTo(radius * 0.44, radius * 0.58);
+      ctx.lineTo(0, radius * 0.28);
+      ctx.lineTo(-radius * 0.44, radius * 0.58);
+      ctx.lineTo(-radius * 0.28, radius * 0.16);
+      ctx.lineTo(-radius * 0.72, -radius * 0.18);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
+
+    case 'trophy_cup': {
+      ctx.fillStyle = '#FACC15';
+      ctx.beginPath();
+      ctx.moveTo(-radius * 0.42, -radius * 0.52);
+      ctx.lineTo(radius * 0.42, -radius * 0.52);
+      ctx.lineTo(radius * 0.26, radius * 0.18);
+      ctx.lineTo(-radius * 0.26, radius * 0.18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillRect(-radius * 0.1, radius * 0.18, radius * 0.2, radius * 0.28);
+      ctx.fillRect(-radius * 0.34, radius * 0.44, radius * 0.68, radius * 0.14);
+      break;
+    }
+
+    case 'skull_king': {
+      ctx.fillStyle = '#E9D5FF';
+      ctx.beginPath();
+      ctx.arc(0, -radius * 0.08, radius * 0.46, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillRect(-radius * 0.28, radius * 0.22, radius * 0.56, radius * 0.28);
+      ctx.fillStyle = '#1E1B4B';
+      ctx.beginPath();
+      ctx.arc(-radius * 0.16, -radius * 0.08, radius * 0.11, 0, Math.PI * 2);
+      ctx.arc(radius * 0.16, -radius * 0.08, radius * 0.11, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
   }
 
   // Subtle caption text beneath emblem
   const labelMap: Record<string, string> = {
-    chicken: 'ALFAJ',
+    chicken: 'KING',
     crown: 'ROYAL',
     flame8: 'INFERNO',
     clover: 'LUCKY',
     lightning: 'APEX',
     dragon: 'MYTHIC',
     star: '10M LEGEND',
+    diamond: '100M PRO',
+    phoenix: 'PHOENIX',
+    trophy_cup: '8 BALL KING',
+    skull_king: 'PHANTOM',
   };
   const label = labelMap[stickerId];
   if (label) {

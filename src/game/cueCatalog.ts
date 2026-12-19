@@ -52,7 +52,7 @@ function buildCueCatalog(): CueDesign[] {
   cues.push({
     id: 'cue-001',
     index: 1,
-    name: 'ALFAJ Starter Maple',
+    name: 'King Starter Maple',
     tier: 'classic',
     baseForce: 3,
     baseAim: 3,

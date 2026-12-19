@@ -18,7 +18,7 @@ interface TableCollectionModalProps {
   onPlayArena: (arena: TourArena) => void;
 }
 
-const FEATURED_TABLES = ['table-1m', 'table-5m', 'table-10m'];
+const FEATURED_TABLES = ['table-200m', 'table-100m', 'table-50m', 'table-10m', 'table-5m', 'table-1m'];
 
 export const TableCollectionModal: React.FC<TableCollectionModalProps> = ({
   stats,
@@ -85,7 +85,7 @@ export const TableCollectionModal: React.FC<TableCollectionModalProps> = ({
               }`}
             >
               <Layers className="w-3.5 h-3.5" />
-              Tables (Purple · 1M/5M/10M)
+              Tables (1M–200M)
             </button>
             <button
               type="button"
@@ -304,8 +304,8 @@ export const TableCollectionModal: React.FC<TableCollectionModalProps> = ({
                 })}
               </div>
 
-              {/* High-Stakes 1M / 5M / 10M Table Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {/* High-Stakes 1M – 200M Table Cards */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                 {FEATURED_TABLES.map((id) => {
                   const arena = TOUR_ARENAS.find((a) => a.id === id);
                   if (!arena) return null;

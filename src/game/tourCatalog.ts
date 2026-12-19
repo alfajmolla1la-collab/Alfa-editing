@@ -7,18 +7,120 @@ export interface AvatarOption {
   bgTo: string;
   accent: string;
   symbol: string;
+  imageUrl?: string;
+  tier?: 'starter' | 'premium';
+}
+
+export interface ProfileBannerDef {
+  id: string;
+  name: string;
+  gradient: string;
+  accent: string;
+  tier: 'starter' | 'rare' | 'epic' | 'legendary';
+}
+
+export interface ProfileFrameDef {
+  id: string;
+  name: string;
+  borderClass: string;
+  ringColor: string;
+  glow: string;
+  tier: 'starter' | 'rare' | 'epic' | 'legendary';
 }
 
 export const AVATAR_OPTIONS: AvatarOption[] = [
-  { id: 'cyber-8', label: 'Viper', bgFrom: '#F59E0B', bgTo: '#B45309', accent: '#22C55E', symbol: '8' },
-  { id: 'emerald-pro', label: 'Shark', bgFrom: '#10B981', bgTo: '#065F46', accent: '#FDE047', symbol: '♠' },
-  { id: 'neon-crown', label: 'Monarch', bgFrom: '#8B5CF6', bgTo: '#4C1D95', accent: '#F472B6', symbol: '♛' },
-  { id: 'ice-ace', label: 'Glacier', bgFrom: '#0EA5E9', bgTo: '#1E3A8A', accent: '#67E8F9', symbol: '♦' },
-  { id: 'flame-king', label: 'Inferno', bgFrom: '#EF4444', bgTo: '#7F1D1D', accent: '#FBBF24', symbol: '★' },
-  { id: 'shadow-fox', label: 'Phantom', bgFrom: '#334155', bgTo: '#0F172A', accent: '#34D399', symbol: '◈' },
+  { id: 'king-hustler', label: '8 Ball King', bgFrom: '#10B981', bgTo: '#064E3B', accent: '#FACC15', symbol: '♛', imageUrl: '/assets/pool/avatar-king.jpg', tier: 'starter' },
+  { id: 'queen-shark', label: 'Purple Queen', bgFrom: '#9333EA', bgTo: '#3B0764', accent: '#F472B6', symbol: '♠', imageUrl: '/assets/pool/avatar-queen.jpg', tier: 'starter' },
+  { id: 'neon-viper', label: 'Neon Viper', bgFrom: '#059669', bgTo: '#1E1B4B', accent: '#22D3EE', symbol: '8', imageUrl: '/assets/pool/avatar-viper.jpg', tier: 'premium' },
+  { id: 'royal-phantom', label: 'Royal Phantom', bgFrom: '#581C87', bgTo: '#09090B', accent: '#FDE047', symbol: '◈', imageUrl: '/assets/pool/avatar-phantom.jpg', tier: 'premium' },
+  { id: 'cyber-8', label: 'Classic 8', bgFrom: '#F59E0B', bgTo: '#B45309', accent: '#22C55E', symbol: '8', tier: 'starter' },
+  { id: 'emerald-pro', label: 'Shark', bgFrom: '#10B981', bgTo: '#065F46', accent: '#FDE047', symbol: '♠', tier: 'starter' },
+  { id: 'neon-crown', label: 'Monarch', bgFrom: '#8B5CF6', bgTo: '#4C1D95', accent: '#F472B6', symbol: '♛', tier: 'starter' },
+  { id: 'ice-ace', label: 'Glacier', bgFrom: '#0EA5E9', bgTo: '#1E3A8A', accent: '#67E8F9', symbol: '♦', tier: 'starter' },
+];
+
+export const PROFILE_BANNERS: ProfileBannerDef[] = [
+  { id: 'royal-purple', name: 'Royal Purple Arena', gradient: 'linear-gradient(135deg, #4C1D95 0%, #1E1B4B 55%, #0F172A 100%)', accent: '#C084FC', tier: 'starter' },
+  { id: 'emerald-hall', name: 'Emerald Lounge', gradient: 'linear-gradient(135deg, #065F46 0%, #064E3B 55%, #022C22 100%)', accent: '#34D399', tier: 'starter' },
+  { id: 'gold-monarch', name: 'Golden Crown', gradient: 'linear-gradient(135deg, #B45309 0%, #78350F 55%, #1C1917 100%)', accent: '#FACC15', tier: 'rare' },
+  { id: 'sapphire-pro', name: 'Sapphire Championship', gradient: 'linear-gradient(135deg, #0369A1 0%, #1E3A8A 55%, #0F172A 100%)', accent: '#38BDF8', tier: 'rare' },
+  { id: 'crimson-dragon', name: 'Crimson Inferno', gradient: 'linear-gradient(135deg, #991B1B 0%, #4C0519 55%, #09090B 100%)', accent: '#FB7185', tier: 'epic' },
+  { id: 'mythic-galaxy', name: '200M King Galaxy', gradient: 'linear-gradient(135deg, #6D28D9 0%, #BE185D 50%, #CA8A04 100%)', accent: '#FDE047', tier: 'legendary' },
+];
+
+export const PROFILE_FRAMES: ProfileFrameDef[] = [
+  { id: 'gold-basic', name: 'Classic Gold', borderClass: 'border-amber-400', ringColor: '#FACC15', glow: 'rgba(250,204,21,0.35)', tier: 'starter' },
+  { id: 'silver-chrome', name: 'Chrome Silver', borderClass: 'border-slate-200', ringColor: '#E2E8F0', glow: 'rgba(226,232,240,0.45)', tier: 'starter' },
+  { id: 'emerald-vip', name: 'Emerald VIP', borderClass: 'border-emerald-400', ringColor: '#34D399', glow: 'rgba(52,211,153,0.5)', tier: 'rare' },
+  { id: 'sapphire-ice', name: 'Sapphire Ice', borderClass: 'border-sky-300', ringColor: '#38BDF8', glow: 'rgba(56,189,248,0.55)', tier: 'rare' },
+  { id: 'royal-amethyst', name: 'Royal Amethyst', borderClass: 'border-fuchsia-400', ringColor: '#E879F9', glow: 'rgba(232,121,249,0.6)', tier: 'epic' },
+  { id: 'king-mythic', name: '8 Ball King Crown', borderClass: 'border-yellow-200', ringColor: '#FDE047', glow: 'rgba(253,224,71,0.75)', tier: 'legendary' },
 ];
 
 export const TOUR_ARENAS: TourArena[] = [
+  {
+    id: 'table-200m',
+    name: '200M KING TABLE',
+    subtitle: 'Grand King Championship',
+    entryFee: 200_000_000,
+    prize: 400_000_000,
+    trophyTarget: 1500,
+    trophyWin: 120,
+    trophyLoss: 45,
+    aiDifficulty: 'hard',
+    theme: 'royal_purple',
+    ruleLabel: '200M Entry · King Rules',
+    cardFrom: '#A21CAF',
+    cardTo: '#1E1B4B',
+    accentColor: '#FDE047',
+    ringName: '200M King Ring',
+    ringColor: '#FDE047',
+    ringGem: '#EC4899',
+    ringBadge: '200M',
+    featuredCueId: 'cue-royal-reign',
+  },
+  {
+    id: 'table-100m',
+    name: '100M TABLE',
+    subtitle: 'Diamond Pro Masters',
+    entryFee: 100_000_000,
+    prize: 200_000_000,
+    trophyTarget: 1100,
+    trophyWin: 95,
+    trophyLoss: 35,
+    aiDifficulty: 'hard',
+    theme: 'tour_blue',
+    ruleLabel: '100M Entry · Diamond Cloth',
+    cardFrom: '#1D4ED8',
+    cardTo: '#090D16',
+    accentColor: '#67E8F9',
+    ringName: '100M Diamond Ring',
+    ringColor: '#67E8F9',
+    ringGem: '#3B82F6',
+    ringBadge: '100M',
+    featuredCueId: 'cue-094',
+  },
+  {
+    id: 'table-50m',
+    name: '50M TABLE',
+    subtitle: 'Emerald High-Roller VIP',
+    entryFee: 50_000_000,
+    prize: 100_000_000,
+    trophyTarget: 750,
+    trophyWin: 80,
+    trophyLoss: 30,
+    aiDifficulty: 'hard',
+    theme: 'emerald',
+    ruleLabel: '50M Entry · VIP Felt',
+    cardFrom: '#047857',
+    cardTo: '#052E16',
+    accentColor: '#FACC15',
+    ringName: '50M Emerald VIP Ring',
+    ringColor: '#FACC15',
+    ringGem: '#10B981',
+    ringBadge: '50M',
+    featuredCueId: 'cue-072',
+  },
   {
     id: 'table-1m',
     name: '1M TABLE',
@@ -436,6 +538,9 @@ export interface PoolPassTierDef {
   premiumStickerId?: string;
   premiumRingId?: string;
   premiumBox?: boolean;
+  premiumAvatarId?: string;
+  premiumBannerId?: string;
+  premiumFrameId?: string;
   label: string;
 }
 
@@ -443,16 +548,16 @@ export const POOL_PASS_PREMIUM_COST_CASH = 35;
 export const POOL_PASS_MAX_XP = 1500;
 
 export const SEASON_PASS_TIERS: PoolPassTierDef[] = [
-  { tier: 1, xpNeeded: 60, coins: 200_000, cash: 2, freeStickerId: 'chicken', premiumCoins: 750_000, premiumCash: 6, premiumCueId: 'cue-048', label: 'Starter Kickoff' },
-  { tier: 2, xpNeeded: 160, coins: 350_000, cash: 3, freeBox: true, premiumCoins: 1_000_000, premiumCash: 8, premiumRingId: 'pool-pass-ring', premiumBox: true, label: 'Pass Ring' },
-  { tier: 3, xpNeeded: 280, coins: 500_000, cash: 4, freeStickerId: 'clover', premiumCoins: 1_500_000, premiumCash: 10, premiumStickerId: 'crown', label: 'Crown Crest' },
-  { tier: 4, xpNeeded: 420, coins: 750_000, cash: 5, freeBox: true, premiumCoins: 2_000_000, premiumCash: 12, premiumBox: true, label: 'Treasure Box' },
-  { tier: 5, xpNeeded: 580, coins: 1_000_000, cash: 6, freeCueId: 'cue-052', premiumCoins: 2_500_000, premiumCash: 15, premiumCueId: 'cue-072', label: 'Epic Cue Tier' },
-  { tier: 6, xpNeeded: 760, coins: 1_250_000, cash: 8, freeBox: false, premiumCoins: 3_000_000, premiumCash: 18, premiumStickerId: 'lightning', label: 'High Roller' },
-  { tier: 7, xpNeeded: 940, coins: 1_500_000, cash: 10, freeBox: true, premiumCoins: 4_000_000, premiumCash: 22, premiumBox: true, label: 'Elite Vault' },
-  { tier: 8, xpNeeded: 1120, coins: 2_000_000, cash: 12, freeStickerId: 'flame8', premiumCoins: 5_000_000, premiumCash: 26, premiumStickerId: 'dragon', label: 'Dragon Seal' },
-  { tier: 9, xpNeeded: 1320, coins: 3_000_000, cash: 15, freeBox: true, premiumCoins: 7_500_000, premiumCash: 35, premiumCueId: 'cue-094', label: 'Legendary Cue' },
-  { tier: 10, xpNeeded: 1500, coins: 5_000_000, cash: 25, freeCueId: 'cue-060', premiumCoins: 12_000_000, premiumCash: 50, premiumCueId: 'cue-royal-reign', premiumRingId: 'mythic-pass-ring', premiumStickerId: 'star', label: 'Grand Finale' },
+  { tier: 1, xpNeeded: 60, coins: 200_000, cash: 2, freeStickerId: 'chicken', premiumCoins: 750_000, premiumCash: 6, premiumCueId: 'cue-048', premiumBannerId: 'gold-monarch', label: 'Starter Kickoff' },
+  { tier: 2, xpNeeded: 160, coins: 350_000, cash: 3, freeBox: true, premiumCoins: 1_000_000, premiumCash: 8, premiumRingId: 'pool-pass-ring', premiumFrameId: 'emerald-vip', premiumBox: true, label: 'Pass Ring' },
+  { tier: 3, xpNeeded: 280, coins: 500_000, cash: 4, freeStickerId: 'clover', premiumCoins: 1_500_000, premiumCash: 10, premiumStickerId: 'crown', premiumAvatarId: 'neon-viper', label: 'Crown Crest' },
+  { tier: 4, xpNeeded: 420, coins: 750_000, cash: 5, freeBox: true, premiumCoins: 2_000_000, premiumCash: 12, premiumBannerId: 'sapphire-pro', premiumBox: true, label: 'Treasure Box' },
+  { tier: 5, xpNeeded: 580, coins: 1_000_000, cash: 6, freeCueId: 'cue-052', premiumCoins: 2_500_000, premiumCash: 15, premiumCueId: 'cue-072', premiumFrameId: 'sapphire-ice', label: 'Epic Cue Tier' },
+  { tier: 6, xpNeeded: 760, coins: 1_250_000, cash: 8, freeStickerId: 'diamond', premiumCoins: 3_000_000, premiumCash: 18, premiumStickerId: 'lightning', premiumBannerId: 'crimson-dragon', label: 'High Roller' },
+  { tier: 7, xpNeeded: 940, coins: 1_500_000, cash: 10, freeBox: true, premiumCoins: 4_000_000, premiumCash: 22, premiumAvatarId: 'royal-phantom', premiumBox: true, label: 'Elite Vault' },
+  { tier: 8, xpNeeded: 1120, coins: 2_000_000, cash: 12, freeStickerId: 'flame8', premiumCoins: 5_000_000, premiumCash: 26, premiumStickerId: 'phoenix', premiumFrameId: 'royal-amethyst', label: 'Phoenix Seal' },
+  { tier: 9, xpNeeded: 1320, coins: 3_000_000, cash: 15, freeBox: true, premiumCoins: 7_500_000, premiumCash: 35, premiumCueId: 'cue-094', premiumStickerId: 'dragon', label: 'Legendary Cue' },
+  { tier: 10, xpNeeded: 1500, coins: 5_000_000, cash: 25, freeCueId: 'cue-060', premiumCoins: 12_000_000, premiumCash: 50, premiumCueId: 'cue-royal-reign', premiumRingId: 'mythic-pass-ring', premiumBannerId: 'mythic-galaxy', premiumFrameId: 'king-mythic', premiumStickerId: 'trophy_cup', label: 'King Finale' },
 ];
 
 export const LUCKY_WHEEL_SLICES = [

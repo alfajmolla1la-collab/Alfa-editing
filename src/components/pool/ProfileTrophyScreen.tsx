@@ -15,10 +15,13 @@ import {
   CloudOff,
   History,
   Crown,
+  Lock,
 } from 'lucide-react';
 import { GameSettings, PlayerStats } from '../../types/pool';
 import {
   AVATAR_OPTIONS,
+  PROFILE_BANNERS,
+  PROFILE_FRAMES,
   SPECIAL_RINGS,
   TOUR_ARENAS,
   TROPHY_MILESTONES,
@@ -36,6 +39,8 @@ interface ProfileTrophyScreenProps {
   onOpenCues: () => void;
   onUpdateName: (name: string) => void;
   onSelectAvatar: (avatarId: string) => void;
+  onSelectBanner?: (bannerId: string) => void;
+  onSelectFrame?: (frameId: string) => void;
   onClaimMilestone: (trophiesRequired: number) => void;
   onImportProgress?: (stats: PlayerStats, settings?: Partial<GameSettings>) => void;
   onEquipRing?: (ringId: string | null) => void;
@@ -49,16 +54,20 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
   onOpenCues,
   onUpdateName,
   onSelectAvatar,
+  onSelectBanner,
+  onSelectFrame,
   onClaimMilestone,
   onImportProgress,
   onEquipRing,
 }) => {
   const [tab, setTab] = useState<'profile' | 'trophy_road'>('profile');
   const [copiedUid, setCopiedUid] = useState(false);
-  const [pickingAvatar, setPickingAvatar] = useState(false);
+  const [customTab, setCustomTab] = useState<'none' | 'avatar' | 'banner' | 'frame'>('none');
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
 
   const avatar = AVATAR_OPTIONS.find((a) => a.id === stats.avatarId) ?? AVATAR_OPTIONS[0];
+  const banner = PROFILE_BANNERS.find((b) => b.id === stats.bannerId) ?? PROFILE_BANNERS[0];
+  const frame = PROFILE_FRAMES.find((f) => f.id === stats.frameId) ?? PROFILE_FRAMES[0];
   const xpReq = xpRequiredForLevel(stats.level);
   const xpPct = Math.min(100, Math.round((stats.xp / xpReq) * 100));
   const trophyPct = Math.min(100, Math.round((stats.trophies / 1750) * 100));
@@ -78,7 +87,7 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `alfaj-pool-backup-${stats.uid}.json`;
+      a.download = `8ball-king-backup-${stats.uid}.json`;
       a.click();
       URL.revokeObjectURL(url);
       setBackupNotice('Backup downloaded successfully.');
@@ -176,72 +185,193 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
       <main className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4">
         {tab === 'profile' ? (
           <div className="grid grid-cols-1 md:grid-cols-[240px_1fr] gap-3.5 max-w-[920px] mx-auto">
-            {/* Left Identity Card */}
-            <div className="rounded-2xl bg-[#141428] border border-white/10 p-3.5 flex flex-col items-center">
-              <div className="relative mb-3">
-                <button
-                  type="button"
-                  onClick={() => setPickingAvatar((v) => !v)}
-                  className="w-24 h-24 rounded-2xl border-4 border-amber-400 flex items-center justify-center text-4xl font-black shadow-[0_0_24px_rgba(251,191,36,0.35)] active:scale-95 transition"
-                  style={{
-                    background: `linear-gradient(135deg, ${avatar.bgFrom}, ${avatar.bgTo})`,
-                  }}
-                >
-                  {avatar.symbol}
-                </button>
-                <span className="absolute -bottom-1.5 right-0 px-1.5 py-0.5 rounded bg-sky-500 text-[9px] font-black">
-                  Edit
+            {/* Left Identity Card with Banner + Frame + Realistic Avatar */}
+            <div className="rounded-2xl bg-[#141428] border border-white/15 overflow-hidden flex flex-col items-center">
+              <div
+                className="w-full pt-4 pb-3 px-3 flex flex-col items-center relative"
+                style={{ background: banner.gradient }}
+              >
+                <div className="relative mb-2">
+                  <button
+                    type="button"
+                    onClick={() => setCustomTab((v) => (v === 'avatar' ? 'none' : 'avatar'))}
+                    className={`w-24 h-24 rounded-2xl border-4 flex items-center justify-center text-4xl font-black overflow-hidden active:scale-95 transition ${frame.borderClass}`}
+                    style={{
+                      background: `linear-gradient(135deg, ${avatar.bgFrom}, ${avatar.bgTo})`,
+                      boxShadow: `0 0 24px ${frame.glow}`,
+                    }}
+                  >
+                    {avatar.imageUrl ? (
+                      <img
+                        src={avatar.imageUrl}
+                        alt={avatar.label}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      avatar.symbol
+                    )}
+                  </button>
+                  <span className="absolute -bottom-1.5 right-0 px-1.5 py-0.5 rounded bg-sky-500 text-[9px] font-black shadow">
+                    Edit
+                  </span>
+                </div>
+                <span className="px-2 py-0.5 rounded-full bg-black/45 border border-white/15 text-[8px] font-bold uppercase tracking-wider text-white/90">
+                  {banner.name}
                 </span>
               </div>
 
-              {pickingAvatar && (
-                <div className="grid grid-cols-3 gap-1.5 mb-3 w-full">
-                  {AVATAR_OPTIONS.map((opt) => (
+              <div className="w-full p-3 flex flex-col items-center flex-1">
+                {/* Customize Quick Tabs */}
+                <div className="grid grid-cols-3 gap-1 w-full mb-2.5">
+                  {([
+                    { id: 'avatar', label: 'Avatars' },
+                    { id: 'banner', label: 'Banners' },
+                    { id: 'frame', label: 'Frames' },
+                  ] as const).map((ct) => (
                     <button
-                      key={opt.id}
+                      key={ct.id}
                       type="button"
-                      onClick={() => {
-                        onSelectAvatar(opt.id);
-                        setPickingAvatar(false);
-                      }}
-                      className={`h-10 rounded-lg border-2 flex items-center justify-center font-black text-base transition ${
-                        opt.id === stats.avatarId ? 'border-amber-300 scale-105' : 'border-white/15'
+                      onClick={() => setCustomTab((v) => (v === ct.id ? 'none' : ct.id))}
+                      className={`py-1 rounded-lg text-[9px] font-black border transition ${
+                        customTab === ct.id
+                          ? 'bg-amber-400 text-[#1e1202] border-yellow-200'
+                          : 'bg-white/[0.06] text-white/80 border-white/10 hover:bg-white/[0.12]'
                       }`}
-                      style={{
-                        background: `linear-gradient(135deg, ${opt.bgFrom}, ${opt.bgTo})`,
-                      }}
                     >
-                      {opt.symbol}
+                      {ct.label}
                     </button>
                   ))}
                 </div>
-              )}
 
-              <input
-                type="text"
-                maxLength={14}
-                value={settings.player1Name}
-                onChange={(e) => onUpdateName(e.target.value)}
-                aria-label="Player Username"
-                className="w-full text-center font-['Outfit'] text-base font-extrabold rounded-xl bg-white/[0.06] border border-white/15 px-2.5 py-1.5 focus:outline-none focus:border-amber-400 mb-2.5"
-              />
-
-              <button
-                type="button"
-                onClick={handleCopyUid}
-                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-white/[0.05] text-[10px] font-mono text-white/75 mb-1.5 hover:bg-white/[0.1]"
-              >
-                <span>UID: {stats.uid}</span>
-                {copiedUid ? (
-                  <Check className="w-3.5 h-3.5 text-emerald-400" />
-                ) : (
-                  <Copy className="w-3.5 h-3.5 text-sky-300" />
+                {customTab === 'avatar' && (
+                  <div className="grid grid-cols-4 gap-1.5 mb-2.5 w-full">
+                    {AVATAR_OPTIONS.map((opt) => {
+                      const unlocked =
+                        !opt.tier || opt.tier === 'starter' || (stats.unlockedAvatarIds ?? []).includes(opt.id);
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          disabled={!unlocked}
+                          onClick={() => {
+                            onSelectAvatar(opt.id);
+                            setCustomTab('none');
+                          }}
+                          title={unlocked ? opt.label : `${opt.label} (Pool Pass)`}
+                          className={`relative h-11 rounded-lg border-2 flex items-center justify-center font-black text-base overflow-hidden transition ${
+                            opt.id === stats.avatarId ? 'border-amber-300 scale-105' : 'border-white/15'
+                          } ${!unlocked ? 'opacity-45 cursor-not-allowed' : ''}`}
+                          style={{
+                            background: `linear-gradient(135deg, ${opt.bgFrom}, ${opt.bgTo})`,
+                          }}
+                        >
+                          {opt.imageUrl ? (
+                            <img
+                              src={opt.imageUrl}
+                              alt={opt.label}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            opt.symbol
+                          )}
+                          {!unlocked && (
+                            <span className="absolute inset-0 bg-black/50 flex items-center justify-center">
+                              <Lock className="w-3 h-3 text-amber-300" />
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
-              </button>
-              <div className="w-full px-2.5 py-1 rounded-lg bg-white/[0.04] text-[10px] font-mono text-white/55 mb-2">
-                SID: {stats.sid}
+
+                {customTab === 'banner' && (
+                  <div className="grid grid-cols-2 gap-1.5 mb-2.5 w-full">
+                    {PROFILE_BANNERS.map((b) => {
+                      const unlocked =
+                        b.tier === 'starter' || (stats.unlockedBannerIds ?? []).includes(b.id);
+                      const active = b.id === stats.bannerId;
+                      return (
+                        <button
+                          key={b.id}
+                          type="button"
+                          disabled={!unlocked || !onSelectBanner}
+                          onClick={() => {
+                            onSelectBanner?.(b.id);
+                            setCustomTab('none');
+                          }}
+                          className={`relative h-9 rounded-lg border-2 px-1.5 flex items-center justify-center text-[8px] font-black text-white shadow transition ${
+                            active ? 'border-amber-300' : 'border-white/20'
+                          } ${!unlocked ? 'opacity-45 cursor-not-allowed' : ''}`}
+                          style={{ background: b.gradient }}
+                        >
+                          <span className="truncate drop-shadow">{b.name}</span>
+                          {!unlocked && <Lock className="w-2.5 h-2.5 text-amber-300 ml-0.5 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {customTab === 'frame' && (
+                  <div className="grid grid-cols-2 gap-1.5 mb-2.5 w-full">
+                    {PROFILE_FRAMES.map((f) => {
+                      const unlocked =
+                        f.tier === 'starter' || (stats.unlockedFrameIds ?? []).includes(f.id);
+                      const active = f.id === stats.frameId;
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          disabled={!unlocked || !onSelectFrame}
+                          onClick={() => {
+                            onSelectFrame?.(f.id);
+                            setCustomTab('none');
+                          }}
+                          className={`relative h-9 rounded-lg border-2 px-1.5 flex items-center justify-center text-[8px] font-black bg-black/50 transition ${f.borderClass} ${
+                            active ? 'ring-2 ring-amber-300' : ''
+                          } ${!unlocked ? 'opacity-45 cursor-not-allowed' : ''}`}
+                          style={{ boxShadow: unlocked ? `0 0 10px ${f.glow}` : undefined }}
+                        >
+                          <span className="truncate">{f.name}</span>
+                          {!unlocked && <Lock className="w-2.5 h-2.5 text-amber-300 ml-0.5 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <input
+                  type="text"
+                  maxLength={14}
+                  value={settings.player1Name}
+                  onChange={(e) => onUpdateName(e.target.value)}
+                  aria-label="Player Username"
+                  className="w-full text-center font-['Outfit'] text-base font-extrabold rounded-xl bg-white/[0.06] border border-white/15 px-2.5 py-1.5 focus:outline-none focus:border-amber-400 mb-2.5"
+                />
+
+                <button
+                  type="button"
+                  onClick={handleCopyUid}
+                  className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-400/25 text-[10px] font-mono text-emerald-200 mb-1 hover:bg-emerald-500/20"
+                >
+                  <span className="truncate">ID: {stats.uid}</span>
+                  {copiedUid ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                  )}
+                </button>
+                <div className="w-full text-center text-[8px] font-bold text-emerald-300/80 mb-1.5">
+                  Permanent Player ID · Locked across updates
+                </div>
+                <div className="w-full px-2.5 py-1 rounded-lg bg-white/[0.04] text-[10px] font-mono text-white/55 mb-2 truncate">
+                  SID: {stats.sid}
+                </div>
+                <div className="text-[9px] text-white/40 mt-auto">8 Ball King v6.0</div>
               </div>
-              <div className="text-[9px] text-white/40 mt-auto">ALFAJ 8 Ball Pool v5.0</div>
             </div>
 
             {/* Right Stats, Rings & Cue Collections */}
@@ -328,7 +458,7 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
                   <div>
                     <div className="text-xs font-extrabold">Google Account & Cloud Sync</div>
                     <div className="text-[10px] text-white/60 leading-snug max-w-[380px]">
-                      Saving locally on this device. Google Sign-In cloud sync requires Firebase setup, which is currently disabled — use Backup/Restore below to transfer progress anytime.
+                      Your Permanent Player ID, coins, winnings, match history, and cosmetics are saved safely on this device. Google Sign-In cloud sync requires Firebase setup (declined) — use Backup/Restore to transfer progress.
                     </div>
                   </div>
                 </div>
@@ -389,7 +519,7 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
                 </div>
                 {stats.matchHistory.length === 0 ? (
                   <div className="text-[10px] text-white/50 py-2 text-center">
-                    No completed matches yet. Play a 1M, 5M, or 10M table to record winnings & history!
+                    No completed matches yet. Play a 1M–200M table to record winnings & history!
                   </div>
                 ) : (
                   <div className="flex flex-col gap-1.5 max-h-[150px] overflow-y-auto pr-1">

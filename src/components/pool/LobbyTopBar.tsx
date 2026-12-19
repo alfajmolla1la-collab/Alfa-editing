@@ -11,7 +11,7 @@ import {
   Shield,
 } from 'lucide-react';
 import { GameSettings, LobbyModal, PlayerStats } from '../../types/pool';
-import { AVATAR_OPTIONS, xpRequiredForLevel } from '../../game/tourCatalog';
+import { AVATAR_OPTIONS, PROFILE_FRAMES, xpRequiredForLevel } from '../../game/tourCatalog';
 import { computeGlobalCollectionPower } from '../../game/cueCatalog';
 import { formatChips } from '../../services/poolStorage';
 
@@ -33,6 +33,7 @@ export const LobbyTopBar: React.FC<LobbyTopBarProps> = ({
   onOpenSettings,
 }) => {
   const avatar = AVATAR_OPTIONS.find((a) => a.id === stats.avatarId) ?? AVATAR_OPTIONS[0];
+  const frame = PROFILE_FRAMES.find((f) => f.id === stats.frameId) ?? PROFILE_FRAMES[0];
   const gcp = computeGlobalCollectionPower(stats.cueLevels);
   const ownedCount = Object.keys(stats.cueLevels).length;
   const xpReq = xpRequiredForLevel(stats.level);
@@ -62,12 +63,22 @@ export const LobbyTopBar: React.FC<LobbyTopBarProps> = ({
           className="flex items-center gap-1.5 pr-2 py-0.5 pl-0.5 rounded-xl bg-black/35 border border-white/15 hover:bg-black/50 active:scale-95 transition shrink-0"
         >
           <div
-            className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg border-2 border-amber-400 flex items-center justify-center font-['Outfit'] font-black text-sm shadow-inner shrink-0"
+            className={`w-8 h-8 sm:w-9 sm:h-9 rounded-lg border-2 flex items-center justify-center font-['Outfit'] font-black text-sm shadow-inner shrink-0 overflow-hidden ${frame.borderClass}`}
             style={{
               background: `linear-gradient(135deg, ${avatar.bgFrom}, ${avatar.bgTo})`,
+              boxShadow: `0 0 10px ${frame.glow}`,
             }}
           >
-            <span className="drop-shadow">{avatar.symbol}</span>
+            {avatar.imageUrl ? (
+              <img
+                src={avatar.imageUrl}
+                alt={avatar.label}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <span className="drop-shadow">{avatar.symbol}</span>
+            )}
           </div>
           <div className="flex flex-col items-start min-w-[78px] sm:min-w-[100px]">
             <div className="flex items-center gap-1 w-full">

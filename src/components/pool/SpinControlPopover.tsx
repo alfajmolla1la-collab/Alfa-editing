@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { RotateCcw, X } from 'lucide-react';
+import { RotateCcw, X, CircleStop } from 'lucide-react';
 import { SpinOffset } from '../../types/pool';
 
 interface SpinControlPopoverProps {
@@ -24,7 +24,7 @@ export const SpinControlPopover: React.FC<SpinControlPopoverProps> = ({
     const rect = el.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
-    const r = rect.width / 2;
+    const r = Math.max(1, rect.width / 2);
     let dx = (clientX - cx) / r;
     let dy = -(clientY - cy) / r; // +y = top spin (follow)
     const dist = Math.hypot(dx, dy);
@@ -37,7 +37,11 @@ export const SpinControlPopover: React.FC<SpinControlPopoverProps> = ({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Safe fallback on Android WebViews where capture may reject synthetic events
+    }
     draggingRef.current = true;
     updateFromClientPoint(e.clientX, e.clientY);
   };
@@ -51,6 +55,13 @@ export const SpinControlPopover: React.FC<SpinControlPopoverProps> = ({
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     draggingRef.current = false;
     e.stopPropagation();
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // ignore
+    }
   };
 
   const dotLeftPct = 50 + spin.x * 46;
@@ -58,19 +69,19 @@ export const SpinControlPopover: React.FC<SpinControlPopoverProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-end p-3 pt-14 bg-black/35"
+      className="fixed inset-0 z-50 flex items-start justify-end p-3 pt-12 bg-black/35"
       onClick={onClose}
     >
       <div
-        className="w-[216px] rounded-2xl border border-white/15 bg-[#0d1915]/95 backdrop-blur-md p-3.5 shadow-2xl text-white"
+        className="w-[232px] rounded-2xl border border-amber-300/25 bg-[#120d22]/95 backdrop-blur-md p-3.5 shadow-2xl text-white"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between mb-2.5">
+        <div className="flex items-center justify-between mb-2">
           <div>
-            <h3 className="text-xs font-bold tracking-wider uppercase text-emerald-300">
-              Cue Spin
+            <h3 className="text-xs font-extrabold tracking-wider uppercase text-amber-300">
+              Cue Tip & Spin
             </h3>
-            <p className="text-[10px] text-white/55">Drag red tip point</p>
+            <p className="text-[10px] text-white/60">Drag red tip or tap quick preset</p>
           </div>
           <button
             type="button"
@@ -100,15 +111,10 @@ export const SpinControlPopover: React.FC<SpinControlPopoverProps> = ({
                   'radial-gradient(circle at 33% 30%, #ffffff 0%, #f1f0e8 48%, #c9c7bd 88%, #9b9990 100%)',
               }}
             >
-              {/* Subtle crosshair guides */}
               <div className="absolute left-1/2 top-2 bottom-2 w-px -translate-x-1/2 bg-black/15 pointer-events-none" />
               <div className="absolute top-1/2 left-2 right-2 h-px -translate-y-1/2 bg-black/15 pointer-events-none" />
               <div className="absolute inset-2 rounded-full border border-black/10 pointer-events-none" />
-
-              {/* Specular gloss */}
               <div className="absolute top-3 left-5 w-8 h-4 rounded-full bg-white/70 blur-[2px] -rotate-30 pointer-events-none" />
-
-              {/* Red chalk tip indicator */}
               <div
                 className="absolute w-5 h-5 rounded-full -translate-x-1/2 -translate-y-1/2 border-2 border-white shadow-md pointer-events-none"
                 style={{
@@ -121,22 +127,52 @@ export const SpinControlPopover: React.FC<SpinControlPopoverProps> = ({
             <span className="text-[9px] font-semibold uppercase text-white/45">R</span>
           </div>
           <span className="text-[9px] font-semibold uppercase tracking-widest text-white/45 mt-1">
-            Back / Draw
+            Back / Draw (Stop)
           </span>
+        </div>
+
+        {/* One-tap Tip Presets including Stop Shot */}
+        <div className="grid grid-cols-4 gap-1 mt-2">
+          {[
+            { label: 'Top', s: { x: 0, y: 0.72 } },
+            { label: 'Stop', s: { x: 0, y: -0.25 } },
+            { label: 'Draw', s: { x: 0, y: -0.78 } },
+            { label: 'Side', s: { x: 0.68, y: 0 } },
+          ].map((preset) => (
+            <button
+              key={preset.label}
+              type="button"
+              onClick={() => onChange(preset.s)}
+              className="py-1 rounded-md bg-white/10 hover:bg-amber-400/30 border border-white/10 text-[9px] font-black text-white active:scale-95 transition"
+            >
+              {preset.label}
+            </button>
+          ))}
         </div>
 
         <div className="mt-2.5 flex items-center justify-between text-[10px] font-mono text-white/65">
           <span>
             X {spin.x > 0 ? `+${spin.x}` : spin.x} · Y {spin.y > 0 ? `+${spin.y}` : spin.y}
           </span>
-          <button
-            type="button"
-            onClick={() => onChange({ x: 0, y: 0 })}
-            className="flex items-center gap-1 px-2 py-1 rounded-md bg-white/10 hover:bg-white/20 text-white font-sans font-semibold text-[10px] active:scale-95 transition"
-          >
-            <RotateCcw className="w-3 h-3" />
-            Center
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => onChange({ x: 0, y: -0.22 })}
+              title="Stop Shot Tip"
+              className="flex items-center gap-0.5 px-1.5 py-1 rounded-md bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 font-sans font-bold text-[9px] active:scale-95 transition"
+            >
+              <CircleStop className="w-2.5 h-2.5" />
+              Stop
+            </button>
+            <button
+              type="button"
+              onClick={() => onChange({ x: 0, y: 0 })}
+              className="flex items-center gap-0.5 px-1.5 py-1 rounded-md bg-white/10 hover:bg-white/20 text-white font-sans font-semibold text-[9px] active:scale-95 transition"
+            >
+              <RotateCcw className="w-2.5 h-2.5" />
+              Reset
+            </button>
+          </div>
         </div>
       </div>
     </div>

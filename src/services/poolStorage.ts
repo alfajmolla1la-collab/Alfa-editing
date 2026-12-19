@@ -2,8 +2,16 @@ import { DEFAULT_GAME_SETTINGS } from '../game/poolConstants';
 import { createStarterMissions } from '../game/tourCatalog';
 import { ChestSlot, GameSettings, PlayerStats } from '../types/pool';
 
+// NEVER rename these keys — preserves existing player accounts, coins, level & history across updates!
 const SETTINGS_KEY = 'alfaj_pool_settings_v2';
 const STATS_KEY = 'alfaj_pool_stats_v2';
+const PERMANENT_UID_KEY = 'alfaj_permanent_player_id_v1';
+const PERMANENT_SID_KEY = 'alfaj_permanent_session_id_v1';
+const CURRENT_SCHEMA_VERSION = 6;
+
+const STARTER_AVATARS = ['king-hustler', 'queen-shark', 'cyber-8', 'emerald-pro', 'neon-crown', 'ice-ace'];
+const STARTER_BANNERS = ['royal-purple', 'emerald-hall'];
+const STARTER_FRAMES = ['gold-basic', 'silver-chrome'];
 
 function createDefaultChests(): ChestSlot[] {
   return [
@@ -14,9 +22,39 @@ function createDefaultChests(): ChestSlot[] {
   ];
 }
 
-function generateUid(prefix: string): string {
+function generateId(prefix: string): string {
   const num = Math.floor(10000000 + Math.random() * 89999999);
   return `${prefix}-${num}`;
+}
+
+/**
+ * Guarantees ONE permanent immutable Player ID across every app update or migration.
+ * Never overwrites an already-assigned ID.
+ */
+export function getOrLockPermanentId(existingUid?: string): { uid: string; sid: string } {
+  try {
+    let uid = localStorage.getItem(PERMANENT_UID_KEY) || '';
+    if (!uid && existingUid && existingUid.trim().length > 3) {
+      uid = existingUid.trim();
+      localStorage.setItem(PERMANENT_UID_KEY, uid);
+    }
+    if (!uid) {
+      uid = generateId('8BK');
+      localStorage.setItem(PERMANENT_UID_KEY, uid);
+    }
+
+    let sid = localStorage.getItem(PERMANENT_SID_KEY) || '';
+    if (!sid) {
+      sid = generateId('SID');
+      localStorage.setItem(PERMANENT_SID_KEY, sid);
+    }
+    return { uid, sid };
+  } catch {
+    return {
+      uid: existingUid && existingUid.trim().length > 3 ? existingUid : generateId('8BK'),
+      sid: generateId('SID'),
+    };
+  }
 }
 
 export const DEFAULT_STATS: PlayerStats = {
@@ -26,15 +64,21 @@ export const DEFAULT_STATS: PlayerStats = {
   ballsPocketed: 0,
   bestStreak: 0,
   currentStreak: 0,
-  coins: 12_000_000, // 12M starter balance so 1M / 5M / 10M tables are immediately playable
+  coins: 25_000_000, // Starter coins for new installs only; existing saves keep exact saved balance!
   cash: 50,
   xp: 120,
   level: 1,
   trophies: 0,
-  winChips: 0, // Strictly calculated from completed won matches (separate from balance!)
-  uid: generateUid('ALF'),
-  sid: generateUid('SID'),
-  avatarId: 'cyber-8',
+  winChips: 0, // Strictly accumulated from completed won matches
+  uid: '8BK-00000000',
+  sid: 'SID-00000000',
+  avatarId: 'king-hustler',
+  unlockedAvatarIds: [...STARTER_AVATARS],
+  bannerId: 'royal-purple',
+  unlockedBannerIds: [...STARTER_BANNERS],
+  frameId: 'gold-basic',
+  unlockedFrameIds: [...STARTER_FRAMES],
+  schemaVersion: CURRENT_SCHEMA_VERSION,
   rings: ['royal-purple-ring'],
   equippedRingId: 'royal-purple-ring',
   ringWinsByTour: {},
@@ -86,23 +130,32 @@ export function loadPoolStats(): PlayerStats {
   try {
     const raw = localStorage.getItem(STATS_KEY);
     if (!raw) {
-      return {
+      const ids = getOrLockPermanentId();
+      const fresh: PlayerStats = {
         ...DEFAULT_STATS,
-        uid: generateUid('ALF'),
-        sid: generateUid('SID'),
+        uid: ids.uid,
+        sid: ids.sid,
         chests: createDefaultChests(),
         missions: createStarterMissions(),
         cueLevels: { 'cue-001': 1 },
+        unlockedAvatarIds: [...STARTER_AVATARS],
+        unlockedBannerIds: [...STARTER_BANNERS],
+        unlockedFrameIds: [...STARTER_FRAMES],
         unlockedStickerIds: ['chicken', 'none'],
         customEntryFeeByTour: {},
         matchHistory: [],
         processedMatchIds: [],
       };
+      savePoolStats(fresh);
+      return fresh;
     }
+
     const parsed = JSON.parse(raw) as Partial<PlayerStats>;
+    // NEVER overwrite an existing player's permanent UID/SID!
+    const ids = getOrLockPermanentId(parsed.uid);
+
     const existingMissions = Array.isArray(parsed.missions) ? parsed.missions : [];
     const starterMissions = createStarterMissions();
-    // Preserve player progress while appending any newly introduced weekly missions
     const mergedMissions = starterMissions.map((sm) => {
       const found = existingMissions.find((em) => em.id === sm.id);
       return found ? { ...sm, ...found, period: sm.period } : sm;
@@ -111,10 +164,22 @@ export function loadPoolStats(): PlayerStats {
     const unlockedStickers = Array.isArray(parsed.unlockedStickerIds)
       ? Array.from(new Set(['chicken', 'none', ...parsed.unlockedStickerIds]))
       : ['chicken', 'none'];
+    const unlockedAvatars = Array.isArray(parsed.unlockedAvatarIds)
+      ? Array.from(new Set([...STARTER_AVATARS, ...parsed.unlockedAvatarIds]))
+      : [...STARTER_AVATARS];
+    const unlockedBanners = Array.isArray(parsed.unlockedBannerIds)
+      ? Array.from(new Set([...STARTER_BANNERS, ...parsed.unlockedBannerIds]))
+      : [...STARTER_BANNERS];
+    const unlockedFrames = Array.isArray(parsed.unlockedFrameIds)
+      ? Array.from(new Set([...STARTER_FRAMES, ...parsed.unlockedFrameIds]))
+      : [...STARTER_FRAMES];
 
-    return {
+    const migrated: PlayerStats = {
       ...DEFAULT_STATS,
       ...parsed,
+      uid: ids.uid,
+      sid: parsed.sid && parsed.sid.trim().length > 3 ? parsed.sid : ids.sid,
+      schemaVersion: CURRENT_SCHEMA_VERSION,
       cueLevels: { 'cue-001': 1, ...(parsed.cueLevels || {}) },
       tourTrophies: { ...(parsed.tourTrophies || {}) },
       rings: Array.isArray(parsed.rings)
@@ -140,6 +205,21 @@ export function loadPoolStats(): PlayerStats {
       seasonPremiumClaimedTiers: Array.isArray(parsed.seasonPremiumClaimedTiers)
         ? parsed.seasonPremiumClaimedTiers
         : [],
+      avatarId:
+        parsed.avatarId && unlockedAvatars.includes(parsed.avatarId)
+          ? parsed.avatarId
+          : 'king-hustler',
+      unlockedAvatarIds: unlockedAvatars,
+      bannerId:
+        parsed.bannerId && unlockedBanners.includes(parsed.bannerId)
+          ? parsed.bannerId
+          : 'royal-purple',
+      unlockedBannerIds: unlockedBanners,
+      frameId:
+        parsed.frameId && unlockedFrames.includes(parsed.frameId)
+          ? parsed.frameId
+          : 'gold-basic',
+      unlockedFrameIds: unlockedFrames,
       selectedStickerId:
         parsed.selectedStickerId && unlockedStickers.includes(parsed.selectedStickerId)
           ? parsed.selectedStickerId
@@ -151,11 +231,22 @@ export function loadPoolStats(): PlayerStats {
         ? parsed.processedMatchIds.slice(-150)
         : [],
     };
+
+    if ((parsed.schemaVersion ?? 0) < CURRENT_SCHEMA_VERSION) {
+      savePoolStats(migrated);
+    }
+    return migrated;
   } catch {
+    const ids = getOrLockPermanentId();
     return {
       ...DEFAULT_STATS,
+      uid: ids.uid,
+      sid: ids.sid,
       missions: createStarterMissions(),
       chests: createDefaultChests(),
+      unlockedAvatarIds: [...STARTER_AVATARS],
+      unlockedBannerIds: [...STARTER_BANNERS],
+      unlockedFrameIds: [...STARTER_FRAMES],
       unlockedStickerIds: ['chicken', 'none'],
       customEntryFeeByTour: {},
       matchHistory: [],
@@ -166,25 +257,59 @@ export function loadPoolStats(): PlayerStats {
 
 export function savePoolStats(stats: PlayerStats): void {
   try {
-    localStorage.setItem(STATS_KEY, JSON.stringify(stats));
+    // Always preserve locked permanent ID in dedicated slot
+    if (stats.uid && !localStorage.getItem(PERMANENT_UID_KEY)) {
+      localStorage.setItem(PERMANENT_UID_KEY, stats.uid);
+    }
+    localStorage.setItem(STATS_KEY, JSON.stringify({ ...stats, schemaVersion: CURRENT_SCHEMA_VERSION }));
   } catch {
     // ignore
   }
 }
 
 export function exportProgressJson(stats: PlayerStats, settings: GameSettings): string {
-  return JSON.stringify({ app: 'ALFAJ 8 Ball Pool', version: 5, exportedAt: new Date().toISOString(), stats, settings }, null, 2);
+  return JSON.stringify(
+    {
+      app: '8 Ball King',
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      exportedAt: new Date().toISOString(),
+      stats,
+      settings,
+    },
+    null,
+    2
+  );
 }
 
-export function parseImportedProgress(raw: string): { stats: PlayerStats; settings?: Partial<GameSettings> } | null {
+export function parseImportedProgress(
+  raw: string,
+  currentUid?: string
+): { stats: PlayerStats; settings?: Partial<GameSettings> } | null {
   try {
     const parsed = JSON.parse(raw) as { stats?: Partial<PlayerStats>; settings?: Partial<GameSettings> };
     if (!parsed || !parsed.stats || typeof parsed.stats.coins !== 'number') return null;
-    const base = { ...DEFAULT_STATS, ...parsed.stats };
+    const locked = getOrLockPermanentId(parsed.stats.uid || currentUid);
+    const base: PlayerStats = {
+      ...DEFAULT_STATS,
+      ...parsed.stats,
+      // Restore keeps imported account's permanent ID if device had none, or protects existing permanent ID
+      uid: parsed.stats.uid && parsed.stats.uid.trim().length > 3 ? parsed.stats.uid : locked.uid,
+      sid: parsed.stats.sid && parsed.stats.sid.trim().length > 3 ? parsed.stats.sid : locked.sid,
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+    };
     base.unlockedStickerIds = Array.from(new Set(['chicken', 'none', ...(base.unlockedStickerIds || [])]));
+    base.unlockedAvatarIds = Array.from(new Set([...STARTER_AVATARS, ...(base.unlockedAvatarIds || [])]));
+    base.unlockedBannerIds = Array.from(new Set([...STARTER_BANNERS, ...(base.unlockedBannerIds || [])]));
+    base.unlockedFrameIds = Array.from(new Set([...STARTER_FRAMES, ...(base.unlockedFrameIds || [])]));
     base.cueLevels = { 'cue-001': 1, ...(base.cueLevels || {}) };
     base.matchHistory = Array.isArray(base.matchHistory) ? base.matchHistory.slice(0, 50) : [];
     base.processedMatchIds = Array.isArray(base.processedMatchIds) ? base.processedMatchIds.slice(-150) : [];
+    try {
+      localStorage.setItem(PERMANENT_UID_KEY, base.uid);
+      localStorage.setItem(PERMANENT_SID_KEY, base.sid);
+    } catch {
+      // ignore
+    }
     return { stats: base, settings: parsed.settings };
   } catch {
     return null;

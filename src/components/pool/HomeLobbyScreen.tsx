@@ -120,19 +120,19 @@ export const HomeLobbyScreen: React.FC<HomeLobbyScreenProps> = ({
           <div className="flex flex-col items-center text-center pointer-events-none">
             <div className="flex items-center gap-2">
               <img
-                src="/assets/pool/alfaj-logo.png"
-                alt="ALFAJ 8 Ball Pool"
-                className="w-9 h-9 sm:w-12 sm:h-12 rounded-xl object-cover ring-2 ring-amber-300/70 shadow-[0_0_20px_rgba(34,197,94,0.45)]"
+                src="/assets/pool/8ball-king-logo.jpg"
+                alt="8 Ball King"
+                className="w-9 h-9 sm:w-12 sm:h-12 rounded-xl object-cover ring-2 ring-amber-300/80 shadow-[0_0_20px_rgba(250,204,21,0.45)]"
                 onError={(e) => {
                   (e.currentTarget as HTMLImageElement).style.display = 'none';
                 }}
               />
               <div className="text-left">
                 <h1 className="font-['Outfit'] text-lg sm:text-2xl font-black tracking-tight leading-none drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
-                  ALFAJ <span className="text-emerald-400">8 BALL</span>
+                  8 BALL <span className="text-amber-300">KING</span>
                 </h1>
-                <div className="text-[9px] sm:text-[10px] font-extrabold uppercase tracking-[0.2em] text-amber-300 drop-shadow">
-                  Pool Legend · {speedLabel} · {settings.cuePowerPercent}%
+                <div className="text-[9px] sm:text-[10px] font-extrabold uppercase tracking-[0.2em] text-emerald-300 drop-shadow">
+                  Pro Arena · {speedLabel} · {settings.cuePowerPercent}%
                 </div>
               </div>
             </div>
@@ -184,7 +184,7 @@ export const HomeLobbyScreen: React.FC<HomeLobbyScreenProps> = ({
             </span>
             <Flame className="w-6 h-6 sm:w-8 sm:h-8 text-yellow-200 drop-shadow mb-1" />
             <span className="font-['Outfit'] text-[11px] sm:text-sm font-black leading-tight text-center text-white drop-shadow">
-              1M · 5M · 10M
+              1M–200M
             </span>
             <span className="text-[8px] sm:text-[10px] font-bold text-amber-200 mt-0.5">
               High Stakes

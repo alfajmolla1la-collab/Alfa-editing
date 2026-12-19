@@ -18,9 +18,12 @@ import {
 } from 'lucide-react';
 import { GameSettings, PlayerStats } from '../../types/pool';
 import {
+  AVATAR_OPTIONS,
   DAILY_REWARDS_TABLE,
   POOL_PASS_MAX_XP,
   POOL_PASS_PREMIUM_COST_CASH,
+  PROFILE_BANNERS,
+  PROFILE_FRAMES,
   SEASON_PASS_TIERS,
   SPECIAL_RINGS,
   buildLeaderboard,
@@ -158,7 +161,7 @@ export const MissionsRewardsModal: React.FC<MissionsRewardsModalProps> = ({
         {/* Optional Info Popover */}
         {showPassInfo && (
           <div className="relative z-30 mx-auto mt-2 max-w-[540px] px-4 py-2 rounded-xl bg-black/85 border border-sky-400/50 text-[11px] text-white/85 text-center shadow-2xl">
-            Play 1v1, 1M/5M/10M tables, and complete Daily/Weekly missions to earn Pass XP. Free track rewards unlock automatically; unlock Premium ({POOL_PASS_PREMIUM_COST_CASH} Cash) for Legendary animated cues, Loot Boxes, and exclusive Table Rings!
+            Play 1v1, 1M–200M tables, and complete Daily/Weekly missions to earn Pass XP. Free track rewards unlock automatically; unlock Premium ({POOL_PASS_PREMIUM_COST_CASH} Cash) for Legendary animated cues, Avatars, Banners, Frames & Table Rings!
           </div>
         )}
 
@@ -352,6 +355,15 @@ export const MissionsRewardsModal: React.FC<MissionsRewardsModalProps> = ({
                   const premRing = t.premiumRingId
                     ? SPECIAL_RINGS.find((r) => r.id === t.premiumRingId)
                     : null;
+                  const premAvatar = t.premiumAvatarId
+                    ? AVATAR_OPTIONS.find((a) => a.id === t.premiumAvatarId)
+                    : null;
+                  const premBanner = t.premiumBannerId
+                    ? PROFILE_BANNERS.find((b) => b.id === t.premiumBannerId)
+                    : null;
+                  const premFrame = t.premiumFrameId
+                    ? PROFILE_FRAMES.find((f) => f.id === t.premiumFrameId)
+                    : null;
 
                   return (
                     <button
@@ -408,6 +420,25 @@ export const MissionsRewardsModal: React.FC<MissionsRewardsModalProps> = ({
                         <span className="text-[8px] font-black text-white/95 truncate max-w-[82px] mt-0.5">
                           {premRing ? premRing.name.split(' ')[0] + ' Ring' : premCue ? premCue.tier.toUpperCase() : t.premiumBox ? 'x1 Box' : premSticker ? premSticker.name.split(' ')[0] : 'Bonus'}
                         </span>
+                        {(premAvatar || premBanner || premFrame) && (
+                          <div className="flex flex-wrap items-center justify-center gap-0.5 mt-0.5">
+                            {premAvatar && (
+                              <span className="px-1 rounded bg-fuchsia-500/80 text-[6.5px] font-black text-white">
+                                +Avatar
+                              </span>
+                            )}
+                            {premBanner && (
+                              <span className="px-1 rounded bg-sky-500/80 text-[6.5px] font-black text-white">
+                                +Banner
+                              </span>
+                            )}
+                            {premFrame && (
+                              <span className="px-1 rounded bg-amber-400/90 text-[6.5px] font-black text-[#1e1202]">
+                                +Frame
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
 
                       {/* Bottom Slot: Coins + Cash Stack */}
