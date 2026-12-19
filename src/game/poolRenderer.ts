@@ -388,6 +388,46 @@ export class PoolTableRenderer {
       }
     }
 
+    // 3b. Subtle expanding pocket glow ripple when a ball drops (skipped on fallback quality)
+    if (opts.quality !== 'fallback') {
+      for (const b of opts.balls) {
+        if (!b.sinking || b.pocketed) continue;
+        const p = Math.max(0, Math.min(1, b.sinkProgress));
+        const glowR = BALL_R * (1.25 + p * 1.45);
+        const alpha = (1 - p) * 0.72;
+        const isEight = b.id === 8;
+        ctx.save();
+        ctx.strokeStyle = isEight
+          ? `rgba(251, 191, 36, ${alpha.toFixed(3)})`
+          : `rgba(255, 250, 220, ${(alpha * 0.85).toFixed(3)})`;
+        ctx.lineWidth = isEight ? 4.2 : 3.2;
+        ctx.beginPath();
+        ctx.arc(b.sinkPocketX, b.sinkPocketY, glowR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        const radial = ctx.createRadialGradient(
+          b.sinkPocketX,
+          b.sinkPocketY,
+          BALL_R * 0.25,
+          b.sinkPocketX,
+          b.sinkPocketY,
+          glowR * 1.1
+        );
+        radial.addColorStop(
+          0,
+          isEight
+            ? `rgba(251, 191, 36, ${(alpha * 0.42).toFixed(3)})`
+            : `rgba(110, 231, 183, ${(alpha * 0.34).toFixed(3)})`
+        );
+        radial.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = radial;
+        ctx.beginPath();
+        ctx.arc(b.sinkPocketX, b.sinkPocketY, glowR * 1.1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
     // 4. Draw 3D-Shaded Rotating Pool Balls (1–15 + Cue Ball)
     for (const b of opts.balls) {
       if (b.pocketed) continue;

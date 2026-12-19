@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Menu, Volume2, VolumeX, Gauge } from 'lucide-react';
+import { Menu, Volume2, VolumeX, Gauge, Minus, Plus } from 'lucide-react';
 import {
   AppScreen,
   BallGroup,
@@ -282,6 +282,7 @@ export function App() {
 
   const spaceChargingRef = useRef<boolean>(false);
   const spaceChargeDirRef = useRef<number>(1);
+  const fineAimIntervalRef = useRef<number | null>(null);
 
   const aiStateRef = useRef<{
     phase: 'idle' | 'thinking' | 'aiming' | 'charging';
@@ -722,6 +723,33 @@ export function App() {
     draggingCueBallRef.current = false;
     draggingAimRef.current = false;
   };
+
+  const stopFineAim = useCallback(() => {
+    if (fineAimIntervalRef.current !== null) {
+      window.clearInterval(fineAimIntervalRef.current);
+      fineAimIntervalRef.current = null;
+    }
+  }, []);
+
+  const startFineAim = useCallback(
+    (dir: -1 | 1) => (e: React.PointerEvent<HTMLButtonElement>) => {
+      e.stopPropagation();
+      poolAudio.unlock();
+      if (!isHumanTurn()) return;
+      stopFineAim();
+      aimAngleRef.current += dir * 0.007;
+      fineAimIntervalRef.current = window.setInterval(() => {
+        if (!isHumanTurn()) {
+          stopFineAim();
+          return;
+        }
+        aimAngleRef.current += dir * 0.008;
+      }, 45);
+    },
+    [isHumanTurn, stopFineAim]
+  );
+
+  useEffect(() => () => stopFineAim(), [stopFineAim]);
 
   const handlePowerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     poolAudio.unlock();
@@ -1208,6 +1236,12 @@ export function App() {
     showToast(`Ball Speed: ${BALL_SPEED_CONFIGS[next].label}`);
   };
 
+  const toggleTableFelt = () => {
+    const next: TableThemeId = settings.tableTheme === 'tour_blue' ? 'emerald' : 'tour_blue';
+    updateSettings({ tableTheme: next });
+    showToast(next === 'tour_blue' ? 'Table: Pro Blue' : 'Table: Classic Green');
+  };
+
   return (
     <div className="fixed inset-0 overflow-hidden bg-[#06120C] text-white select-none touch-none">
       {/* HOME LOBBY SCREEN (Screenshot 1) */}
@@ -1294,6 +1328,26 @@ export function App() {
               >
                 <Gauge className="w-3 h-3" />
                 {BALL_SPEED_CONFIGS[activeSpeedMode].label}
+              </button>
+              <button
+                type="button"
+                onClick={toggleTableFelt}
+                title="Switch Table Felt (Pro Blue / Classic Green)"
+                aria-label="Switch table felt color"
+                className="flex items-center justify-center gap-1 px-1.5 h-7 rounded-md bg-black/35 hover:bg-black/55 border border-white/15 text-[9px] font-black text-white/90 active:scale-95 transition"
+              >
+                <span
+                  className="w-3 h-3 rounded-full border border-white/60 shadow-inner shrink-0"
+                  style={{
+                    background:
+                      settings.tableTheme === 'tour_blue'
+                        ? 'linear-gradient(135deg, #2788b5 0%, #165e83 100%)'
+                        : 'linear-gradient(135deg, #1b9158 0%, #0d5a34 100%)',
+                  }}
+                />
+                <span className="hidden md:inline">
+                  {settings.tableTheme === 'tour_blue' ? 'Blue' : 'Green'}
+                </span>
               </button>
             </div>
 
@@ -1511,6 +1565,36 @@ export function App() {
                 onPointerCancel={handleCanvasPointerUp}
                 className="block w-full h-full touch-none cursor-crosshair"
               />
+              {screen === 'PLAYING' && !controlsLocked && (
+                <>
+                  <button
+                    type="button"
+                    onPointerDown={startFineAim(-1)}
+                    onPointerUp={stopFineAim}
+                    onPointerCancel={stopFineAim}
+                    onPointerLeave={stopFineAim}
+                    onContextMenu={(e) => e.preventDefault()}
+                    aria-label="Fine aim left"
+                    title="Hold to fine-aim counter-clockwise"
+                    className="absolute bottom-1.5 left-1.5 w-8 h-8 rounded-full bg-slate-950/60 hover:bg-slate-900/80 border border-white/25 backdrop-blur-sm flex items-center justify-center text-white/90 shadow-lg active:scale-90 active:border-amber-300/70 transition touch-none z-10"
+                  >
+                    <Minus className="w-4 h-4 stroke-[2.5]" />
+                  </button>
+                  <button
+                    type="button"
+                    onPointerDown={startFineAim(1)}
+                    onPointerUp={stopFineAim}
+                    onPointerCancel={stopFineAim}
+                    onPointerLeave={stopFineAim}
+                    onContextMenu={(e) => e.preventDefault()}
+                    aria-label="Fine aim right"
+                    title="Hold to fine-aim clockwise"
+                    className="absolute bottom-1.5 right-1.5 w-8 h-8 rounded-full bg-slate-950/60 hover:bg-slate-900/80 border border-white/25 backdrop-blur-sm flex items-center justify-center text-white/90 shadow-lg active:scale-90 active:border-amber-300/70 transition touch-none z-10"
+                  >
+                    <Plus className="w-4 h-4 stroke-[2.5]" />
+                  </button>
+                </>
+              )}
             </div>
 
             {/* Slim Right Column: Quick Cues Switcher (matches screenshot!) + Chrome Ball Return Tray */}
