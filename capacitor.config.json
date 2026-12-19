@@ -1,13 +1,13 @@
 {
   "appId": "com.alfa.editorpro",
-  "appName": "ALFA VIDEO PRO",
+  "appName": "ALFAJ GAME SPACE",
   "webDir": "dist",
   "server": {
     "androidScheme": "https"
   },
   "android": {
-    "allowMixedContent": true,
-    "backgroundColor": "#0C0D12",
+    "allowMixedContent": false,
+    "backgroundColor": "#070D0A",
     "captureInput": true,
     "webContentsDebuggingEnabled": false
   }

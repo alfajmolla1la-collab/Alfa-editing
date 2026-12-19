@@ -1,24 +1,14 @@
 package com.alfa.editorpro;
 
-import android.Manifest;
-import android.content.pm.PackageManager;
-import android.os.Build;
 import android.os.Bundle;
 import android.webkit.WebSettings;
-import androidx.core.app.ActivityCompat;
-import androidx.core.content.ContextCompat;
 import com.getcapacitor.BridgeActivity;
-import java.util.ArrayList;
-import java.util.List;
 
 public class MainActivity extends BridgeActivity {
-    private static final int MEDIA_PERMISSION_REQUEST_CODE = 1001;
-
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        registerPlugin(AlfaExportPlugin.class);
+        registerPlugin(AlfaGameSpacePlugin.class);
         super.onCreate(savedInstanceState);
-        requestMediaPermissionsIfNeeded();
     }
 
     @Override
@@ -26,35 +16,12 @@ public class MainActivity extends BridgeActivity {
         super.onStart();
         if (this.bridge != null && this.bridge.getWebView() != null) {
             WebSettings settings = this.bridge.getWebView().getSettings();
-            settings.setMediaPlaybackRequiresUserGesture(false);
+            settings.setDomStorageEnabled(true);
+            settings.setDatabaseEnabled(true);
             settings.setAllowFileAccess(true);
             settings.setAllowContentAccess(true);
-            settings.setDomStorageEnabled(true);
-        }
-    }
-
-    private void requestMediaPermissionsIfNeeded() {
-        List<String> needed = new ArrayList<>();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            addIfMissing(needed, Manifest.permission.READ_MEDIA_VIDEO);
-            addIfMissing(needed, Manifest.permission.READ_MEDIA_AUDIO);
-            addIfMissing(needed, Manifest.permission.READ_MEDIA_IMAGES);
-        } else {
-            addIfMissing(needed, Manifest.permission.READ_EXTERNAL_STORAGE);
-        }
-
-        if (!needed.isEmpty()) {
-            ActivityCompat.requestPermissions(
-                this,
-                needed.toArray(new String[0]),
-                MEDIA_PERMISSION_REQUEST_CODE
-            );
-        }
-    }
-
-    private void addIfMissing(List<String> list, String permission) {
-        if (ContextCompat.checkSelfPermission(this, permission) != PackageManager.PERMISSION_GRANTED) {
-            list.add(permission);
+            // Optimize rendering memory footprint for low-end / Mali-G57 MC2 devices
+            settings.setCacheMode(WebSettings.LOAD_DEFAULT);
         }
     }
 }
