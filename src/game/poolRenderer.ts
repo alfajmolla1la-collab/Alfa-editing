@@ -13,6 +13,7 @@ import {
 import {
   AimPrediction,
   BallState,
+  CueDesign,
   GraphicsQuality,
   Quaternion,
   SpinOffset,
@@ -33,6 +34,8 @@ export interface RenderOptions {
   ballInHandBehindLine: boolean;
   ballInHandValid: boolean;
   aiAnimating: boolean;
+  cueDesign?: CueDesign;
+  aimLengthMult?: number;
 }
 
 const LOGICAL_TOTAL_W = TABLE_W + RAIL_THICKNESS * 2;
@@ -327,7 +330,7 @@ export class PoolTableRenderer {
     // 2. Aiming Guide Line + Ghost Ball (matches user screenshots!)
     const cue = opts.balls.find((b) => b.id === 0);
     if (opts.showCue && opts.showAimGuide && cue && !cue.pocketed && !cue.sinking && opts.prediction) {
-      this.drawAimGuide(ctx, cue, opts.prediction, opts.quality);
+      this.drawAimGuide(ctx, cue, opts.prediction, opts.quality, opts.aimLengthMult ?? 1);
     }
 
     // 3. Draw Ball Shadows
@@ -362,9 +365,9 @@ export class PoolTableRenderer {
       ctx.restore();
     }
 
-    // 6. Draw Cue Stick with realistic taper & power pullback
+    // 6. Draw Cue Stick with realistic taper, custom cue design & power pullback
     if (opts.showCue && cue && !cue.pocketed && !cue.sinking) {
-      this.drawCueStick(ctx, cue, opts.aimAngle, opts.power01, opts.quality, opts.aiAnimating);
+      this.drawCueStick(ctx, cue, opts.aimAngle, opts.power01, opts.quality, opts.aiAnimating, opts.cueDesign);
     }
 
     ctx.restore();
@@ -377,7 +380,8 @@ export class PoolTableRenderer {
     ctx: CanvasRenderingContext2D,
     cue: BallState,
     pred: AimPrediction,
-    quality: GraphicsQuality
+    quality: GraphicsQuality,
+    aimLengthMult: number
   ) {
     ctx.save();
     const isIllegal = pred.hitType === 'ball' && !pred.isLegalTarget;
@@ -406,22 +410,24 @@ export class PoolTableRenderer {
       ctx.lineTo(pred.hitX - 8, pred.hitY + 8);
       ctx.stroke();
     } else if (pred.hitType === 'ball') {
-      // Target ball direction guide line
+      const targetLen = 105 * Math.max(0.6, Math.min(1.85, aimLengthMult));
+      // Target ball direction guide line (scaled by equipped cue Aim stat!)
       ctx.strokeStyle = 'rgba(255,255,255,0.92)';
       ctx.lineWidth = 2.6;
       ctx.beginPath();
       ctx.moveTo(pred.hitX, pred.hitY);
-      ctx.lineTo(pred.hitX + pred.targetDirX * 115, pred.hitY + pred.targetDirY * 115);
+      ctx.lineTo(pred.hitX + pred.targetDirX * targetLen, pred.hitY + pred.targetDirY * targetLen);
       ctx.stroke();
 
       // Cue ball tangent deflection line
       if (Math.hypot(pred.cueDeflectX, pred.cueDeflectY) > 0.2) {
+        const cueLen = 52 * Math.max(0.6, Math.min(1.6, aimLengthMult));
         ctx.strokeStyle = 'rgba(255,255,255,0.52)';
         ctx.lineWidth = 2;
         ctx.setLineDash([5, 5]);
         ctx.beginPath();
         ctx.moveTo(pred.hitX, pred.hitY);
-        ctx.lineTo(pred.hitX + pred.cueDeflectX * 58, pred.hitY + pred.cueDeflectY * 58);
+        ctx.lineTo(pred.hitX + pred.cueDeflectX * cueLen, pred.hitY + pred.cueDeflectY * cueLen);
         ctx.stroke();
         ctx.setLineDash([]);
       }
@@ -540,33 +546,52 @@ export class PoolTableRenderer {
     aimAngle: number,
     power01: number,
     quality: GraphicsQuality,
-    aiAnimating: boolean
+    aiAnimating: boolean,
+    cueDesign?: CueDesign
   ) {
-    const pullback = 24 + power01 * 125;
-    const stickLen = 360;
+    const pullback = 24 + power01 * 135;
+    const stickLen = 368;
+
+    const tipColor = aiAnimating ? '#F87171' : cueDesign?.tipColor ?? '#38BDF8';
+    const shaftLight = aiAnimating ? '#FDE68A' : cueDesign?.shaftColor ?? '#F5DEB3';
+    const shaftDark = aiAnimating ? '#B45309' : cueDesign?.shaftShade ?? '#B38644';
+    const collarColor = aiAnimating ? '#EF4444' : cueDesign?.collarColor ?? '#10B981';
+    const buttA = aiAnimating ? '#450A0A' : cueDesign?.buttPrimary ?? '#4A2511';
+    const buttB = aiAnimating ? '#1C0202' : cueDesign?.buttSecondary ?? '#120804';
+    const inlay = aiAnimating ? '#FCA5A5' : cueDesign?.inlayColor ?? '#D4A843';
+    const glow = aiAnimating ? null : cueDesign?.glowColor ?? null;
 
     ctx.save();
     ctx.translate(cue.x, cue.y);
     ctx.rotate(aimAngle + Math.PI); // extends opposite shooting vector
 
     if (quality !== 'fallback') {
+      if (glow) {
+        ctx.save();
+        ctx.shadowColor = glow;
+        ctx.shadowBlur = 12;
+        ctx.fillStyle = glow;
+        ctx.globalAlpha = 0.25;
+        ctx.fillRect(pullback + 10, -5, stickLen - 10, 10);
+        ctx.restore();
+      }
       ctx.fillStyle = 'rgba(0,0,0,0.34)';
       ctx.fillRect(pullback + 2, 4, stickLen, 7);
     }
 
-    // Tip (chalk blue)
-    ctx.fillStyle = '#38BDF8';
+    // Tip
+    ctx.fillStyle = tipColor;
     ctx.fillRect(pullback, -3, 5, 6);
 
     // Brass ferrule
     ctx.fillStyle = '#F5E6C4';
     ctx.fillRect(pullback + 5, -3.2, 8, 6.4);
 
-    // Maple shaft tapered
+    // Tapered shaft
     const shaftGrad = ctx.createLinearGradient(0, -4, 0, 4);
-    shaftGrad.addColorStop(0, '#F5DEB3');
-    shaftGrad.addColorStop(0.5, '#E4BC7A');
-    shaftGrad.addColorStop(1, '#B38644');
+    shaftGrad.addColorStop(0, shaftLight);
+    shaftGrad.addColorStop(0.55, shaftLight);
+    shaftGrad.addColorStop(1, shaftDark);
     ctx.fillStyle = shaftGrad;
     ctx.beginPath();
     ctx.moveTo(pullback + 13, -3.2);
@@ -577,26 +602,32 @@ export class PoolTableRenderer {
     ctx.fill();
 
     // Accent inlay collar
-    ctx.fillStyle = aiAnimating ? '#EF4444' : '#10B981';
-    ctx.fillRect(pullback + 180, -5.2, 12, 10.4);
+    ctx.fillStyle = collarColor;
+    ctx.fillRect(pullback + 180, -5.2, 13, 10.4);
 
-    // Butt wrap (dark walnut & emerald inlays)
+    // Butt wrap
     const buttGrad = ctx.createLinearGradient(0, -7, 0, 7);
-    buttGrad.addColorStop(0, '#4A2511');
-    buttGrad.addColorStop(0.5, '#2B150A');
-    buttGrad.addColorStop(1, '#120804');
+    buttGrad.addColorStop(0, buttA);
+    buttGrad.addColorStop(0.5, buttB);
+    buttGrad.addColorStop(1, buttA);
     ctx.fillStyle = buttGrad;
     ctx.beginPath();
-    ctx.moveTo(pullback + 192, -5.2);
+    ctx.moveTo(pullback + 193, -5.2);
     ctx.lineTo(pullback + stickLen, -7.2);
     ctx.lineTo(pullback + stickLen, 7.2);
-    ctx.lineTo(pullback + 192, 5.2);
+    ctx.lineTo(pullback + 193, 5.2);
     ctx.closePath();
     ctx.fill();
 
-    // Gold butt cap
-    ctx.fillStyle = '#D4A843';
-    ctx.fillRect(pullback + stickLen - 8, -7.2, 8, 14.4);
+    // Decorative inlay diamond rings along butt
+    ctx.fillStyle = inlay;
+    ctx.fillRect(pullback + 220, -5.8, 6, 11.6);
+    ctx.fillRect(pullback + 286, -6.4, 8, 12.8);
+    this.drawDiamond(ctx, pullback + 256, 0, 4.4);
+
+    // Gold/inlay butt cap
+    ctx.fillStyle = inlay;
+    ctx.fillRect(pullback + stickLen - 9, -7.2, 9, 14.4);
 
     ctx.restore();
   }

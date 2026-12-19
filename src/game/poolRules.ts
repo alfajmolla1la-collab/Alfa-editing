@@ -122,6 +122,11 @@ export function resolveTurnAfterShot(
             foulsCommitted: next.foulsCommitted,
             ballsPocketedByP1: next.pocketedCount[0],
             ballsPocketedByP2: 0,
+            coinsDelta: 500,
+            trophiesDelta: 0,
+            xpEarned: 60,
+            ringEarnedName: null,
+            chestEarned: false,
           };
         } else {
           respotBallSafely(next.balls, 8, false);
@@ -173,6 +178,11 @@ export function resolveTurnAfterShot(
         foulsCommitted: next.foulsCommitted,
         ballsPocketedByP1: next.pocketedCount[0],
         ballsPocketedByP2: next.pocketedCount[1],
+        coinsDelta: 0,
+        trophiesDelta: 0,
+        xpEarned: 0,
+        ringEarnedName: null,
+        chestEarned: false,
       };
       next.bannerMessage = `${shooter.name} wins!`;
       next.bannerTone = 'good';
@@ -188,6 +198,11 @@ export function resolveTurnAfterShot(
         foulsCommitted: next.foulsCommitted + 1,
         ballsPocketedByP1: next.pocketedCount[0],
         ballsPocketedByP2: next.pocketedCount[1],
+        coinsDelta: 0,
+        trophiesDelta: 0,
+        xpEarned: 0,
+        ringEarnedName: null,
+        chestEarned: false,
       };
       next.bannerMessage = `${other.name} wins!`;
       next.bannerTone = 'foul';

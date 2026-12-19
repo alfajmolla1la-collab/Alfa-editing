@@ -1,4 +1,4 @@
-import { BallState, GameSettings, TableThemeId } from '../types/pool';
+import { BallSpeedMode, BallState, GameSettings, TableThemeId } from '../types/pool';
 
 // Standard 2:1 tournament table logical coordinates (scaled sharply to any Android viewport)
 export const TABLE_W = 1000;
@@ -8,8 +8,57 @@ export const BALL_R = 16;
 export const HEAD_STRING_X = 250;
 export const FOOT_SPOT_X = 740;
 export const FOOT_SPOT_Y = 250;
-export const MAX_SHOT_SPEED = 1280; // logical px / sec
-export const MIN_SHOT_SPEED = 110;
+export const MAX_SHOT_SPEED = 1320; // logical px / sec at Normal 100% power
+export const MIN_SHOT_SPEED = 95;
+
+export interface BallSpeedConfig {
+  id: BallSpeedMode;
+  label: string;
+  shortLabel: string;
+  speedMult: number;
+  dragPerFrame: number; // 60Hz rolling deceleration factor
+  stopSpeed: number;
+  railRestitution: number;
+}
+
+export const BALL_SPEED_CONFIGS: Record<BallSpeedMode, BallSpeedConfig> = {
+  slow: {
+    id: 'slow',
+    label: 'Slow',
+    shortLabel: '0.75×',
+    speedMult: 0.76,
+    dragPerFrame: 0.9885,
+    stopSpeed: 5.5,
+    railRestitution: 0.79,
+  },
+  normal: {
+    id: 'normal',
+    label: 'Normal',
+    shortLabel: '1.0×',
+    speedMult: 1.0,
+    dragPerFrame: 0.9855,
+    stopSpeed: 6.5,
+    railRestitution: 0.81,
+  },
+  fast: {
+    id: 'fast',
+    label: 'Fast',
+    shortLabel: '1.35×',
+    speedMult: 1.35,
+    dragPerFrame: 0.9875,
+    stopSpeed: 7.5,
+    railRestitution: 0.83,
+  },
+  ultra_fast: {
+    id: 'ultra_fast',
+    label: 'Ultra Fast',
+    shortLabel: '1.75×',
+    speedMult: 1.75,
+    dragPerFrame: 0.9895,
+    stopSpeed: 9.0,
+    railRestitution: 0.85,
+  },
+};
 
 export interface PocketDef {
   id: number;
@@ -115,6 +164,8 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   aiDifficulty: 'medium',
   tableTheme: 'emerald',
   graphicsQuality: 'balanced',
+  ballSpeed: 'normal',
+  cuePowerPercent: 100,
   soundEnabled: true,
   musicEnabled: false,
   showAimGuide: true,
@@ -137,11 +188,6 @@ function randomQuat(seed: number) {
   };
 }
 
-/**
- * Official tournament 8-ball triangle rack:
- * - 8-ball in center of row 3 (index 4)
- * - Back corners contain 1 solid and 1 stripe
- */
 export function createInitialRack(): BallState[] {
   const balls: BallState[] = [
     {
@@ -161,13 +207,12 @@ export function createInitialRack(): BallState[] {
     },
   ];
 
-  // Fixed standard order: row 0..4 (1+2+3+4+5 = 15 balls)
   const rackIds = [
-    1,             // row 0 apex (solid)
-    9, 2,          // row 1
-    3, 8, 10,      // row 2 (8-ball centered)
-    11, 4, 12, 5,  // row 3
-    6, 13, 14, 7, 15, // row 4 (opposite corners: solid 6 and stripe 15)
+    1,
+    9, 2,
+    3, 8, 10,
+    11, 4, 12, 5,
+    6, 13, 14, 7, 15,
   ];
 
   const dx = BALL_R * Math.sqrt(3) + 0.4;

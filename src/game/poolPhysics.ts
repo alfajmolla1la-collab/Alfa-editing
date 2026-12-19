@@ -1,5 +1,6 @@
 import {
   BALL_R,
+  BALL_SPEED_CONFIGS,
   MAX_SHOT_SPEED,
   MIN_SHOT_SPEED,
   POCKETS,
@@ -8,6 +9,7 @@ import {
 } from './poolConstants';
 import {
   AimPrediction,
+  BallSpeedMode,
   BallState,
   Quaternion,
   ShotRecord,
@@ -22,11 +24,7 @@ export interface PhysicsEvents {
   pocketedThisStep: number[];
 }
 
-const SUB_STEPS = 8;
-const RESTITUTION_BALL = 0.96;
-const RESTITUTION_RAIL = 0.80;
-const LINEAR_DRAG = 0.9855; // calibrated 60Hz roll deceleration
-const STOP_SPEED = 6.5;
+const RESTITUTION_BALL = 0.962;
 
 export function rotateQuaternionByDisplacement(
   q: Quaternion,
@@ -37,7 +35,6 @@ export function rotateQuaternionByDisplacement(
   const dist = Math.hypot(dx, dy);
   if (dist < 0.0001) return q;
 
-  // Axis perpendicular to velocity on table plane: (-dy, dx, 0)
   const ax = -dy / dist;
   const ay = dx / dist;
   const angle = dist / radius;
@@ -45,7 +42,6 @@ export function rotateQuaternionByDisplacement(
   const s = Math.sin(half);
   const c = Math.cos(half);
 
-  // dq * q
   const nw = c * q.w - s * (ax * q.x + ay * q.y);
   const nx = c * q.x + s * (ax * q.w - ay * q.z);
   const ny = c * q.y + s * (ay * q.w + ax * q.z);
@@ -63,32 +59,45 @@ export function isAnyBallMoving(balls: BallState[]): boolean {
   return false;
 }
 
+export interface StrikeOptions {
+  speedMode?: BallSpeedMode;
+  cueForceMult?: number;
+  cuePowerPercent?: number; // 1..100
+  cueSpinMult?: number;
+}
+
 export function strikeCueBall(
   balls: BallState[],
   aimAngle: number,
   power01: number,
-  spin: SpinOffset
-): { appliedSpin: SpinOffset } {
+  spin: SpinOffset,
+  opts: StrikeOptions = {}
+): { appliedSpin: SpinOffset; launchSpeed: number } {
   const cue = balls.find((b) => b.id === 0);
-  if (!cue || cue.pocketed) return { appliedSpin: { x: 0, y: 0 } };
+  if (!cue || cue.pocketed) return { appliedSpin: { x: 0, y: 0 }, launchSpeed: 0 };
 
-  const clampedP = Math.max(0.05, Math.min(1, power01));
-  const speed = MIN_SHOT_SPEED + (MAX_SHOT_SPEED - MIN_SHOT_SPEED) * Math.pow(clampedP, 1.32);
-  cue.vx = Math.cos(aimAngle) * speed;
-  cue.vy = Math.sin(aimAngle) * speed;
+  const speedCfg = BALL_SPEED_CONFIGS[opts.speedMode ?? 'normal'];
+  const forceMult = Math.max(0.65, Math.min(1.5, opts.cueForceMult ?? 1));
+  const powerCap = Math.max(0.01, Math.min(1, (opts.cuePowerPercent ?? 100) / 100));
+  const spinMult = Math.max(0.6, Math.min(1.6, opts.cueSpinMult ?? 1));
 
-  // Return spin scaled by power so draw/follow feels authentic
+  const clampedP = Math.max(0.04, Math.min(1, power01));
+  const effectivePower = clampedP * powerCap;
+  const baseSpeed = MIN_SHOT_SPEED + (MAX_SHOT_SPEED - MIN_SHOT_SPEED) * Math.pow(effectivePower, 1.24);
+  const launchSpeed = Math.min(3400, baseSpeed * forceMult * speedCfg.speedMult);
+
+  cue.vx = Math.cos(aimAngle) * launchSpeed;
+  cue.vy = Math.sin(aimAngle) * launchSpeed;
+
   return {
     appliedSpin: {
-      x: spin.x * clampedP,
-      y: spin.y * clampedP,
+      x: spin.x * clampedP * spinMult,
+      y: spin.y * clampedP * spinMult,
     },
+    launchSpeed,
   };
 }
 
-/**
- * Checks if a ball center is inside any pocket drop mouth.
- */
 function findPocketCapture(x: number, y: number) {
   for (const p of POCKETS) {
     const dist = Math.hypot(x - p.x, y - p.y);
@@ -97,16 +106,11 @@ function findPocketCapture(x: number, y: number) {
   return null;
 }
 
-/**
- * Checks whether (x,y) is near a pocket opening so cushion walls let balls enter pockets cleanly.
- */
 function isInPocketOpening(x: number, y: number): boolean {
-  // Corner cutouts
   if (x < 40 && y < 40) return true;
   if (x > TABLE_W - 40 && y < 40) return true;
   if (x < 40 && y > TABLE_H - 40) return true;
   if (x > TABLE_W - 40 && y > TABLE_H - 40) return true;
-  // Side pocket cutouts
   if (Math.abs(x - TABLE_W / 2) < 28 && (y < 32 || y > TABLE_H - 32)) return true;
   return false;
 }
@@ -116,7 +120,8 @@ export function stepPhysics(
   dt: number,
   shotRecord: ShotRecord | null,
   activeSpin: SpinOffset,
-  nextPocketOrder: () => number
+  nextPocketOrder: () => number,
+  speedMode: BallSpeedMode = 'normal'
 ): PhysicsEvents {
   const events: PhysicsEvents = {
     ballCollisions: 0,
@@ -126,16 +131,27 @@ export function stepPhysics(
     pocketedThisStep: [],
   };
 
+  const speedCfg = BALL_SPEED_CONFIGS[speedMode];
   const clampedDt = Math.min(0.034, Math.max(0.001, dt));
-  const subDt = clampedDt / SUB_STEPS;
 
-  for (let step = 0; step < SUB_STEPS; step++) {
+  // Adaptive sub-stepping prevents tunneling at Ultra Fast speed + Legendary cue force
+  let maxSpeed = 0;
+  for (const b of balls) {
+    if (b.pocketed || b.sinking) continue;
+    const sp = Math.hypot(b.vx, b.vy);
+    if (sp > maxSpeed) maxSpeed = sp;
+  }
+  const maxStepTravel = (maxSpeed * clampedDt) / (BALL_R * 0.45);
+  const subSteps = Math.max(8, Math.min(22, Math.ceil(maxStepTravel)));
+  const subDt = clampedDt / subSteps;
+
+  for (let step = 0; step < subSteps; step++) {
     // 1. Move & rotate active balls
     for (const b of balls) {
       if (b.pocketed) continue;
 
       if (b.sinking) {
-        b.sinkProgress += subDt * 4.4;
+        b.sinkProgress += subDt * (4.2 + speedCfg.speedMult * 0.6);
         b.x += (b.sinkPocketX - b.x) * Math.min(1, subDt * 18);
         b.y += (b.sinkPocketY - b.y) * Math.min(1, subDt * 18);
         if (b.sinkProgress >= 1) {
@@ -179,23 +195,24 @@ export function stepPhysics(
       if (!nearMouth) {
         let hitRail = false;
         let impact = 0;
+        const railRest = speedCfg.railRestitution;
 
         if (b.x < BALL_R) {
           b.x = BALL_R;
           impact = Math.abs(b.vx);
-          b.vx = Math.abs(b.vx) * RESTITUTION_RAIL;
+          b.vx = Math.abs(b.vx) * railRest;
           if (b.id === 0 && Math.abs(activeSpin.x) > 0.05) {
-            b.vy += activeSpin.x * 165 * (b.vx / 400);
-            activeSpin.x *= 0.45;
+            b.vy += activeSpin.x * 180 * (b.vx / 400);
+            activeSpin.x *= 0.48;
           }
           hitRail = true;
         } else if (b.x > TABLE_W - BALL_R) {
           b.x = TABLE_W - BALL_R;
           impact = Math.abs(b.vx);
-          b.vx = -Math.abs(b.vx) * RESTITUTION_RAIL;
+          b.vx = -Math.abs(b.vx) * railRest;
           if (b.id === 0 && Math.abs(activeSpin.x) > 0.05) {
-            b.vy -= activeSpin.x * 165 * (Math.abs(b.vx) / 400);
-            activeSpin.x *= 0.45;
+            b.vy -= activeSpin.x * 180 * (Math.abs(b.vx) / 400);
+            activeSpin.x *= 0.48;
           }
           hitRail = true;
         }
@@ -203,19 +220,19 @@ export function stepPhysics(
         if (b.y < BALL_R) {
           b.y = BALL_R;
           impact = Math.max(impact, Math.abs(b.vy));
-          b.vy = Math.abs(b.vy) * RESTITUTION_RAIL;
+          b.vy = Math.abs(b.vy) * railRest;
           if (b.id === 0 && Math.abs(activeSpin.x) > 0.05) {
-            b.vx -= activeSpin.x * 165 * (b.vy / 400);
-            activeSpin.x *= 0.45;
+            b.vx -= activeSpin.x * 180 * (b.vy / 400);
+            activeSpin.x *= 0.48;
           }
           hitRail = true;
         } else if (b.y > TABLE_H - BALL_R) {
           b.y = TABLE_H - BALL_R;
           impact = Math.max(impact, Math.abs(b.vy));
-          b.vy = -Math.abs(b.vy) * RESTITUTION_RAIL;
+          b.vy = -Math.abs(b.vy) * railRest;
           if (b.id === 0 && Math.abs(activeSpin.x) > 0.05) {
-            b.vx += activeSpin.x * 165 * (Math.abs(b.vy) / 400);
-            activeSpin.x *= 0.45;
+            b.vx += activeSpin.x * 180 * (Math.abs(b.vy) / 400);
+            activeSpin.x *= 0.48;
           }
           hitRail = true;
         }
@@ -228,13 +245,12 @@ export function stepPhysics(
           }
         }
       } else {
-        // Gentle rail clamping strictly behind pockets so balls never escape table bounds
         b.x = Math.max(-20, Math.min(TABLE_W + 20, b.x));
         b.y = Math.max(-20, Math.min(TABLE_H + 20, b.y));
       }
     }
 
-    // 4. Ball-to-ball elastic collisions
+    // 4. Ball-to-ball elastic collisions (equal mass momentum conservation)
     const minDist = BALL_R * 2;
     for (let i = 0; i < balls.length; i++) {
       const a = balls[i];
@@ -252,26 +268,24 @@ export function stepPhysics(
         const nx = dx / dist;
         const ny = dy / dist;
 
-        // Separate overlap symmetrically
         const overlap = (minDist - dist) * 0.501;
         a.x -= nx * overlap;
         a.y -= ny * overlap;
         b.x += nx * overlap;
         b.y += ny * overlap;
 
-        // Relative velocity along normal
         const rvx = a.vx - b.vx;
         const rvy = a.vy - b.vy;
         const velAlongNormal = rvx * nx + rvy * ny;
         if (velAlongNormal <= 0) continue;
 
-        const impulse = ((1 + RESTITUTION_BALL) * velAlongNormal) * 0.5;
+        const impulse = (1 + RESTITUTION_BALL) * velAlongNormal * 0.5;
         a.vx -= impulse * nx;
         a.vy -= impulse * ny;
         b.vx += impulse * nx;
         b.vy += impulse * ny;
 
-        // Apply cue-ball follow (top-spin) / draw (back-spin) once on first impact
+        // Cue-ball follow (top-spin) / draw (back-spin) once on first contact
         if (shotRecord && (a.id === 0 || b.id === 0)) {
           const cue = a.id === 0 ? a : b;
           const other = a.id === 0 ? b : a;
@@ -281,7 +295,7 @@ export function stepPhysics(
           if (shotRecord.firstContactBallId === null) {
             shotRecord.firstContactBallId = other.id;
             if (Math.abs(activeSpin.y) > 0.04) {
-              const spinImpulse = activeSpin.y * velAlongNormal * 0.52;
+              const spinImpulse = activeSpin.y * velAlongNormal * 0.58;
               cue.vx += hitNormalX * spinImpulse;
               cue.vy += hitNormalY * spinImpulse;
               activeSpin.y = 0;
@@ -295,29 +309,24 @@ export function stepPhysics(
     }
   }
 
-  // 5. Rolling friction applied once per visual frame scaled by dt
-  const drag = Math.pow(LINEAR_DRAG, clampedDt * 60);
+  // 5. Rolling friction scaled cleanly to visual dt and chosen ball speed mode
+  const drag = Math.pow(speedCfg.dragPerFrame, clampedDt * 60);
   for (const b of balls) {
     if (b.pocketed || b.sinking) continue;
     b.vx *= drag;
     b.vy *= drag;
     const sp = Math.hypot(b.vx, b.vy);
-    if (sp < STOP_SPEED) {
+    if (sp < speedCfg.stopSpeed) {
       b.vx = 0;
       b.vy = 0;
     }
   }
 
-  // Bleed off side spin smoothly
   activeSpin.x *= Math.pow(0.992, clampedDt * 60);
 
   return events;
 }
 
-/**
- * Analytic ray-vs-circle aim guide predictor for exact ghost-ball placement
- * and target/cue deflection vectors (matches classic 8 Ball Pool sightline).
- */
 export function computeAimPrediction(
   balls: BallState[],
   aimAngle: number,
@@ -342,7 +351,6 @@ export function computeAimPrediction(
   const dy = Math.sin(aimAngle);
   const combinedR = BALL_R * 2;
 
-  // Rail distance
   let minT = Infinity;
   if (dx > 0.0001) minT = Math.min(minT, (TABLE_W - BALL_R - cue.x) / dx);
   if (dx < -0.0001) minT = Math.min(minT, (BALL_R - cue.x) / dx);
@@ -375,7 +383,6 @@ export function computeAimPrediction(
     const tx = tdx / tLen;
     const ty = tdy / tLen;
 
-    // Cue ball deflects along tangent perpendicular to impact normal
     const dot = dx * tx + dy * ty;
     const cx = dx - dot * tx;
     const cy = dy - dot * ty;

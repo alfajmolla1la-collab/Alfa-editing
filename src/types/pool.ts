@@ -1,4 +1,21 @@
-export type AppScreen = 'TITLE_MENU' | 'PLAYING' | 'PAUSED' | 'GAME_OVER';
+export type AppScreen =
+  | 'HOME_LOBBY'
+  | 'MATCH_LOBBY'
+  | 'PROFILE'
+  | 'PLAYING'
+  | 'PAUSED'
+  | 'GAME_OVER';
+
+export type LobbyModal =
+  | 'none'
+  | 'cues'
+  | 'shop'
+  | 'missions'
+  | 'rewards'
+  | 'leaderboard'
+  | 'seasons'
+  | 'events'
+  | 'minigames';
 
 export type GameMode = 'vs_ai' | 'local_2p' | 'practice' | 'offline';
 
@@ -8,7 +25,11 @@ export type TableThemeId = 'emerald' | 'tour_blue' | 'obsidian';
 
 export type GraphicsQuality = 'high' | 'balanced' | 'fallback';
 
+export type BallSpeedMode = 'slow' | 'normal' | 'fast' | 'ultra_fast';
+
 export type BallGroup = 'solid' | 'stripe';
+
+export type CueTier = 'classic' | 'pro' | 'rare' | 'epic' | 'legendary';
 
 export interface Quaternion {
   w: number;
@@ -36,6 +57,88 @@ export interface BallState {
 export interface SpinOffset {
   x: number; // -1 (left) to +1 (right)
   y: number; // -1 (back/draw) to +1 (top/follow)
+}
+
+export interface CueDesign {
+  id: string;
+  index: number;
+  name: string;
+  tier: CueTier;
+  baseForce: number; // 1..10
+  baseAim: number; // 1..10
+  baseSpin: number; // 1..10
+  baseTime: number; // 1..10
+  priceCoins: number;
+  priceCash: number;
+  maxLevel: number;
+  shaftColor: string;
+  shaftShade: string;
+  collarColor: string;
+  buttPrimary: string;
+  buttSecondary: string;
+  inlayColor: string;
+  tipColor: string;
+  glowColor: string | null;
+}
+
+export interface CueEffectiveStats {
+  force: number;
+  aim: number;
+  spin: number;
+  time: number;
+  forceMult: number;
+  aimLengthMult: number;
+  spinMult: number;
+}
+
+export interface TourArena {
+  id: string;
+  name: string;
+  subtitle: string;
+  entryFee: number;
+  prize: number;
+  trophyTarget: number;
+  trophyWin: number;
+  trophyLoss: number;
+  aiDifficulty: AiDifficulty;
+  theme: TableThemeId;
+  ruleLabel: string;
+  cardFrom: string;
+  cardTo: string;
+  accentColor: string;
+  ringName: string;
+  ringColor: string;
+  ringGem: string;
+  ringBadge: string;
+  featuredCueId?: string;
+}
+
+export interface ChestSlot {
+  slotIndex: number;
+  tier: 'classic' | 'rare' | 'epic';
+  unlockAtMs: number; // 0 if empty, <= Date.now() if ready to open
+  durationSec: number;
+  empty: boolean;
+}
+
+export interface DailyMission {
+  id: string;
+  title: string;
+  target: number;
+  progress: number;
+  rewardCoins: number;
+  rewardCash: number;
+  rewardXp: number;
+  claimed: boolean;
+  metric: 'pocket_balls' | 'win_matches' | 'play_matches' | 'use_spin' | 'power_shots' | 'practice_shots';
+}
+
+export interface TrophyMilestone {
+  trophiesRequired: number;
+  label: string;
+  rewardCoins: number;
+  rewardCash: number;
+  rewardCueId?: string;
 }
 
 export interface ShotRecord {
@@ -71,6 +174,8 @@ export interface GameSettings {
   aiDifficulty: AiDifficulty;
   tableTheme: TableThemeId;
   graphicsQuality: GraphicsQuality;
+  ballSpeed: BallSpeedMode;
+  cuePowerPercent: number; // 1 to 100
   soundEnabled: boolean;
   musicEnabled: boolean;
   showAimGuide: boolean;
@@ -85,6 +190,29 @@ export interface PlayerStats {
   ballsPocketed: number;
   bestStreak: number;
   currentStreak: number;
+  // Extended RPG / Lobby progression
+  coins: number;
+  cash: number;
+  xp: number;
+  level: number;
+  trophies: number;
+  winChips: number;
+  uid: string;
+  sid: string;
+  avatarId: string;
+  rings: string[]; // tour IDs won
+  tourTrophies: Record<string, number>;
+  equippedCueId: string;
+  cueLevels: Record<string, number>; // cueId -> level (1..maxLevel)
+  chests: ChestSlot[];
+  dailyStreakDay: number;
+  lastDailyClaimDate: string;
+  missions: DailyMission[];
+  claimedTrophyMilestones: number[];
+  seasonXp: number;
+  seasonClaimedTiers: number[];
+  lastSpinDate: string;
+  activeTourId: string;
 }
 
 export interface GameOverSummary {
@@ -95,6 +223,11 @@ export interface GameOverSummary {
   foulsCommitted: number;
   ballsPocketedByP1: number;
   ballsPocketedByP2: number;
+  coinsDelta: number;
+  trophiesDelta: number;
+  xpEarned: number;
+  ringEarnedName: string | null;
+  chestEarned: boolean;
 }
 
 export interface MatchSnapshot {
@@ -112,4 +245,8 @@ export interface MatchSnapshot {
   bannerMessage: string;
   bannerTone: 'info' | 'good' | 'foul';
   gameOver: GameOverSummary | null;
+  entryFee: number;
+  prizeCoins: number;
+  tourId: string | null;
+  speedOverride?: BallSpeedMode;
 }

@@ -1,18 +1,24 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Menu, Volume2, VolumeX } from 'lucide-react';
+import { Menu, Volume2, VolumeX, Gauge } from 'lucide-react';
 import {
   AppScreen,
   BallGroup,
+  BallSpeedMode,
   BallState,
+  CueDesign,
   GameMode,
   GameSettings,
+  LobbyModal,
   MatchSnapshot,
   PlayerStats,
   ShotRecord,
   SpinOffset,
+  TableThemeId,
+  TourArena,
 } from './types/pool';
 import {
   BALL_R,
+  BALL_SPEED_CONFIGS,
   BALL_STYLES,
   HEAD_STRING_X,
   RAIL_THICKNESS,
@@ -36,6 +42,20 @@ import { AiShotPlan, planAiShot } from './game/poolAi';
 import { PoolTableRenderer } from './game/poolRenderer';
 import { poolAudio } from './game/poolAudio';
 import {
+  CUE_CATALOG,
+  getCueById,
+  getCueUpgradeCost,
+  getEffectiveCueStats,
+} from './game/cueCatalog';
+import {
+  DAILY_REWARDS_TABLE,
+  SEASON_PASS_TIERS,
+  TOUR_ARENAS,
+  TROPHY_MILESTONES,
+  xpRequiredForLevel,
+} from './game/tourCatalog';
+import {
+  formatChips,
   loadPoolSettings,
   loadPoolStats,
   savePoolSettings,
@@ -43,9 +63,15 @@ import {
 } from './services/poolStorage';
 import { LocalOfflineTransport } from './services/multiplayerAdapter';
 import { SpinControlPopover } from './components/pool/SpinControlPopover';
-import { TitleMenuModal } from './components/pool/TitleMenuModal';
 import { PauseSettingsModal } from './components/pool/PauseSettingsModal';
 import { GameOverModal } from './components/pool/GameOverModal';
+import { HomeLobbyScreen } from './components/pool/HomeLobbyScreen';
+import { MatchLobbyCarousel } from './components/pool/MatchLobbyCarousel';
+import { ProfileTrophyScreen } from './components/pool/ProfileTrophyScreen';
+import { CueCollectionModal } from './components/pool/CueCollectionModal';
+import { ShopModal } from './components/pool/ShopModal';
+import { HubTab, MissionsRewardsModal } from './components/pool/MissionsRewardsModal';
+import { SpecialMinigamesModal } from './components/pool/SpecialMinigamesModal';
 
 function makeInitials(name: string, fallback: string): string {
   const clean = name.trim();
@@ -55,14 +81,36 @@ function makeInitials(name: string, fallback: string): string {
   return clean.slice(0, 2).toUpperCase();
 }
 
-function createFreshMatch(settings: GameSettings): MatchSnapshot {
-  const isAiMode = settings.mode === 'vs_ai' || settings.mode === 'offline';
-  const isPractice = settings.mode === 'practice';
-  const p1Name = settings.player1Name.trim() || 'Player 1';
+function addXpAndLevelUp(stats: PlayerStats, gainXp: number): PlayerStats {
+  let xp = stats.xp + gainXp;
+  let level = stats.level;
+  while (xp >= xpRequiredForLevel(level)) {
+    xp -= xpRequiredForLevel(level);
+    level += 1;
+  }
+  return { ...stats, xp, level };
+}
+
+function createFreshMatch(
+  settings: GameSettings,
+  opts?: {
+    mode?: GameMode;
+    tour?: TourArena | null;
+    speedOverride?: BallSpeedMode;
+  }
+): MatchSnapshot {
+  const mode = opts?.mode ?? settings.mode;
+  const tour = opts?.tour ?? null;
+  const isAiMode = mode === 'vs_ai' || mode === 'offline';
+  const isPractice = mode === 'practice';
+  const p1Name = settings.player1Name.trim() || 'Alfaj';
+  const diffLabel = (tour?.aiDifficulty ?? settings.aiDifficulty).toUpperCase();
   const p2Name = isPractice
     ? 'Practice'
+    : tour
+    ? `${tour.ringBadge} AI (${diffLabel})`
     : isAiMode
-    ? `ALFAJ AI (${settings.aiDifficulty.toUpperCase()})`
+    ? `ALFAJ AI (${diffLabel})`
     : settings.player2Name.trim() || 'Player 2';
 
   return {
@@ -94,9 +142,15 @@ function createFreshMatch(settings: GameSettings): MatchSnapshot {
     pocketedCount: [0, 0],
     bannerMessage: isPractice
       ? 'Practice Mode · Drag felt to aim, pull left bar to shoot'
+      : tour
+      ? `${tour.name} · Prize ${formatChips(tour.prize)} Coins`
       : 'Break Shot · Place cue ball or pull left bar to break',
     bannerTone: 'info',
     gameOver: null,
+    entryFee: tour?.entryFee ?? 0,
+    prizeCoins: tour?.prize ?? (isAiMode ? 2000 : 0),
+    tourId: tour?.id ?? null,
+    speedOverride: opts?.speedOverride,
   };
 }
 
@@ -107,11 +161,7 @@ function shortestAngleDiff(from: number, to: number): number {
   return diff;
 }
 
-interface MiniBallSlotProps {
-  ballId: number | null;
-}
-
-const MiniBallSlot: React.FC<MiniBallSlotProps> = ({ ballId }) => {
+const MiniBallSlot: React.FC<{ ballId: number | null }> = ({ ballId }) => {
   if (ballId === null) {
     return (
       <span className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-black/55 border border-white/10 shadow-inner shrink-0" />
@@ -138,11 +188,7 @@ const MiniBallSlot: React.FC<MiniBallSlotProps> = ({ ballId }) => {
   );
 };
 
-interface TrayBallProps {
-  ball: BallState;
-}
-
-const TrayBall: React.FC<TrayBallProps> = ({ ball }) => {
+const TrayBall: React.FC<{ ball: BallState }> = ({ ball }) => {
   const style = BALL_STYLES[ball.id];
   return (
     <div
@@ -183,24 +229,30 @@ function getDisplaySlots(
     return [eight && !eight.pocketed ? 8 : null, null, null, null, null, null, null];
   }
   const slots: (number | null)[] = [];
-  for (let i = 0; i < 7; i++) {
-    slots.push(i < rem.length ? rem[i] : null);
-  }
+  for (let i = 0; i < 7; i++) slots.push(i < rem.length ? rem[i] : null);
   return slots;
 }
+
+const SPEED_CYCLE: BallSpeedMode[] = ['slow', 'normal', 'fast', 'ultra_fast'];
 
 export function App() {
   const [settings, setSettings] = useState<GameSettings>(() => loadPoolSettings());
   const [stats, setStats] = useState<PlayerStats>(() => loadPoolStats());
-  const [screen, setScreen] = useState<AppScreen>('TITLE_MENU');
-  const [snapshot, setSnapshot] = useState<MatchSnapshot>(() => createFreshMatch(loadPoolSettings()));
+  const [screen, setScreen] = useState<AppScreen>('HOME_LOBBY');
+  const [activeModal, setActiveModal] = useState<LobbyModal>('none');
+  const [cueModalFocusId, setCueModalFocusId] = useState<string | null>(null);
+  const [settingsOpenFromLobby, setSettingsOpenFromLobby] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const [snapshot, setSnapshot] = useState<MatchSnapshot>(() =>
+    createFreshMatch(loadPoolSettings())
+  );
   const [spin, setSpin] = useState<SpinOffset>({ x: 0, y: 0 });
   const [showSpinPopover, setShowSpinPopover] = useState(false);
   const [powerUi, setPowerUi] = useState(0);
   const [isChargingPower, setIsChargingPower] = useState(false);
   const [ballsMovingUi, setBallsMovingUi] = useState(false);
 
-  // Refs for zero-lag 60 FPS simulation & rendering
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const canvasWrapRef = useRef<HTMLDivElement>(null);
   const rendererRef = useRef<PoolTableRenderer | null>(null);
@@ -211,6 +263,7 @@ export function App() {
   const snapshotRef = useRef<MatchSnapshot>(snapshot);
   const spinRef = useRef<SpinOffset>(spin);
   const statsRef = useRef<PlayerStats>(stats);
+  const toastTimerRef = useRef<number | null>(null);
 
   const aimAngleRef = useRef<number>(0);
   const powerRef = useRef<number>(0);
@@ -221,18 +274,15 @@ export function App() {
   const ballInHandValidRef = useRef<boolean>(true);
   const renderTransformRef = useRef({ offsetX: 0, offsetY: 0, scale: 1 });
 
-  // Pointer interaction refs
   const draggingCueBallRef = useRef<boolean>(false);
   const draggingAimRef = useRef<boolean>(false);
   const powerBarStartYRef = useRef<number>(0);
   const powerBarDraggingRef = useRef<boolean>(false);
   const powerBarRef = useRef<HTMLDivElement>(null);
 
-  // Keyboard charge ref
   const spaceChargingRef = useRef<boolean>(false);
   const spaceChargeDirRef = useRef<number>(1);
 
-  // AI turn state machine ref
   const aiStateRef = useRef<{
     phase: 'idle' | 'thinking' | 'aiming' | 'charging';
     timer: number;
@@ -247,7 +297,36 @@ export function App() {
     targetAngle: 0,
   });
 
-  // Sync refs with React state
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
+  }, []);
+
+  const commitStats = useCallback((updater: (prev: PlayerStats) => PlayerStats) => {
+    setStats((prev) => {
+      const next = updater(prev);
+      statsRef.current = next;
+      savePoolStats(next);
+      return next;
+    });
+  }, []);
+
+  const bumpMission = useCallback(
+    (metric: PlayerStats['missions'][number]['metric'], amount = 1) => {
+      commitStats((prev) => ({
+        ...prev,
+        missions: prev.missions.map((m) =>
+          m.metric === metric && !m.claimed
+            ? { ...m, progress: Math.min(m.target, m.progress + amount) }
+            : m
+        ),
+      }));
+    },
+    [commitStats]
+  );
+
+  // Sync refs
   useEffect(() => {
     screenRef.current = screen;
   }, [screen]);
@@ -269,12 +348,11 @@ export function App() {
   const updateSettings = useCallback((patch: Partial<GameSettings>) => {
     setSettings((prev) => {
       const next = { ...prev, ...patch };
-      // Live update player names inside ongoing match
       if (patch.player1Name !== undefined || patch.player2Name !== undefined) {
         setSnapshot((snap) => {
           const isAiMode = next.mode === 'vs_ai' || next.mode === 'offline';
           const isPractice = next.mode === 'practice';
-          const p1 = next.player1Name.trim() || 'Player 1';
+          const p1 = next.player1Name.trim() || 'Alfaj';
           const p2 = isPractice
             ? 'Practice'
             : isAiMode
@@ -309,70 +387,141 @@ export function App() {
     };
   }, []);
 
-  const startNewMatch = useCallback(() => {
-    poolAudio.unlock();
-    const fresh = createFreshMatch(settingsRef.current);
-    snapshotRef.current = fresh;
-    setSnapshot(fresh);
-    aimAngleRef.current = 0;
-    powerRef.current = 0;
-    setPowerUi(0);
-    setIsChargingPower(false);
-    setSpin({ x: 0, y: 0 });
-    spinRef.current = { x: 0, y: 0 };
-    activeSpinRef.current = { x: 0, y: 0 };
-    shotInProgressRef.current = false;
-    shotRecordRef.current = null;
-    pocketOrderRef.current = 1;
-    ballInHandValidRef.current = true;
-    setBallsMovingUi(false);
-    setShowSpinPopover(false);
-    resetAiState();
-    setScreen('PLAYING');
-  }, [resetAiState]);
+  const startMatch = useCallback(
+    (opts?: {
+      mode?: GameMode;
+      tour?: TourArena | null;
+      speedOverride?: BallSpeedMode;
+    }) => {
+      poolAudio.unlock();
+      const targetMode = opts?.mode ?? settingsRef.current.mode;
+      const tour = opts?.tour ?? null;
 
-  const executeShot = useCallback((angle: number, power01: number, shotSpin: SpinOffset) => {
-    const snap = snapshotRef.current;
-    if (shotInProgressRef.current || snap.gameOver) return;
-    if (power01 < 0.05) return;
+      // Apply tour felt theme & difficulty cleanly without mutating user defaults unexpectedly
+      const nextSettings: GameSettings = {
+        ...settingsRef.current,
+        mode: targetMode,
+        ...(tour ? { tableTheme: tour.theme, aiDifficulty: tour.aiDifficulty } : {}),
+        ...(opts?.speedOverride ? { ballSpeed: opts.speedOverride } : {}),
+      };
+      settingsRef.current = nextSettings;
+      setSettings(nextSettings);
 
-    poolAudio.unlock();
-    const { appliedSpin } = strikeCueBall(snap.balls, angle, power01, shotSpin);
-    activeSpinRef.current = { ...appliedSpin };
-    shotRecordRef.current = {
-      firstContactBallId: null,
-      pocketedBallIds: [],
-      hitRailAfterContact: false,
-      scratched: false,
-      shooter: snap.currentPlayer,
-    };
-    shotInProgressRef.current = true;
-    setBallsMovingUi(true);
-    setShowSpinPopover(false);
+      if (tour) {
+        commitStats((prev) => ({
+          ...prev,
+          activeTourId: tour.id,
+          coins: prev.coins >= tour.entryFee ? prev.coins - tour.entryFee : prev.coins,
+        }));
+      }
 
-    // Clear ball-in-hand flag the moment cue ball is struck
-    if (snap.ballInHand) {
-      snap.ballInHand = false;
-      snap.ballInHandBehindLine = false;
-    }
+      const fresh = createFreshMatch(nextSettings, {
+        mode: targetMode,
+        tour,
+        speedOverride: opts?.speedOverride,
+      });
+      snapshotRef.current = fresh;
+      setSnapshot(fresh);
+      aimAngleRef.current = 0;
+      powerRef.current = 0;
+      setPowerUi(0);
+      setIsChargingPower(false);
+      setSpin({ x: 0, y: 0 });
+      spinRef.current = { x: 0, y: 0 };
+      activeSpinRef.current = { x: 0, y: 0 };
+      shotInProgressRef.current = false;
+      shotRecordRef.current = null;
+      pocketOrderRef.current = 1;
+      ballInHandValidRef.current = true;
+      setBallsMovingUi(false);
+      setShowSpinPopover(false);
+      setActiveModal('none');
+      setSettingsOpenFromLobby(false);
+      resetAiState();
+      setScreen('PLAYING');
+    },
+    [commitStats, resetAiState]
+  );
 
-    poolAudio.playCueStrike(power01);
-    transportRef.current.sendShot({
-      roomId: 'local-match',
-      playerSeat: snap.currentPlayer,
-      aimAngle: angle,
-      power01,
-      spin: shotSpin,
-      timestamp: Date.now(),
-    });
+  const handleSelectArena = useCallback(
+    (arena: TourArena) => {
+      if (statsRef.current.coins < arena.entryFee) {
+        showToast(`Need ${formatChips(arena.entryFee)} coins — launched Free Practice!`);
+        startMatch({ mode: 'practice', tour: null });
+        return;
+      }
+      startMatch({ mode: 'vs_ai', tour: arena });
+    },
+    [showToast, startMatch]
+  );
 
-    // Reset UI spin & power
-    powerRef.current = 0;
-    setPowerUi(0);
-    setIsChargingPower(false);
-    setSpin({ x: 0, y: 0 });
-    spinRef.current = { x: 0, y: 0 };
-  }, []);
+  const executeShot = useCallback(
+    (angle: number, power01: number, shotSpin: SpinOffset) => {
+      const snap = snapshotRef.current;
+      if (shotInProgressRef.current || snap.gameOver) return;
+      if (power01 < 0.04) return;
+
+      poolAudio.unlock();
+      const s = statsRef.current;
+      const cfg = settingsRef.current;
+      const isHumanShooter = !snap.players[snap.currentPlayer].isAi;
+
+      // Apply real equipped cue Force / Spin stats for human shooter
+      const equippedCue = getCueById(s.equippedCueId);
+      const cueEff = getEffectiveCueStats(equippedCue, s.cueLevels[equippedCue.id] ?? 1);
+      const effectiveSpeedMode = snap.speedOverride ?? cfg.ballSpeed;
+
+      const { appliedSpin } = strikeCueBall(snap.balls, angle, power01, shotSpin, {
+        speedMode: effectiveSpeedMode,
+        cueForceMult: isHumanShooter ? cueEff.forceMult : 1.0,
+        cuePowerPercent: isHumanShooter ? cfg.cuePowerPercent : 92,
+        cueSpinMult: isHumanShooter ? cueEff.spinMult : 1.0,
+      });
+
+      activeSpinRef.current = { ...appliedSpin };
+      shotRecordRef.current = {
+        firstContactBallId: null,
+        pocketedBallIds: [],
+        hitRailAfterContact: false,
+        scratched: false,
+        shooter: snap.currentPlayer,
+      };
+      shotInProgressRef.current = true;
+      setBallsMovingUi(true);
+      setShowSpinPopover(false);
+
+      if (isHumanShooter) {
+        if (Math.abs(shotSpin.x) > 0.12 || Math.abs(shotSpin.y) > 0.12) {
+          bumpMission('use_spin', 1);
+        }
+        if (power01 * (cfg.cuePowerPercent / 100) >= 0.78) {
+          bumpMission('power_shots', 1);
+        }
+      }
+
+      if (snap.ballInHand) {
+        snap.ballInHand = false;
+        snap.ballInHandBehindLine = false;
+      }
+
+      poolAudio.playCueStrike(power01);
+      transportRef.current.sendShot({
+        roomId: snap.tourId || 'local-match',
+        playerSeat: snap.currentPlayer,
+        aimAngle: angle,
+        power01,
+        spin: shotSpin,
+        timestamp: Date.now(),
+      });
+
+      powerRef.current = 0;
+      setPowerUi(0);
+      setIsChargingPower(false);
+      setSpin({ x: 0, y: 0 });
+      spinRef.current = { x: 0, y: 0 };
+    },
+    [bumpMission]
+  );
 
   const finishShotAndResolve = useCallback(() => {
     const prev = snapshotRef.current;
@@ -384,19 +533,15 @@ export function App() {
     if (!record) return;
 
     const resolved = resolveTurnAfterShot(prev, record, settingsRef.current.mode);
-    snapshotRef.current = resolved;
-    setSnapshot(resolved);
 
-    // Persist pocketed ball count to stats
+    // Track pocketed ball missions & stats
     const nonCuePocketed = record.pocketedBallIds.filter((id) => id !== 0).length;
     if (record.shooter === 0 && nonCuePocketed > 0) {
-      const updatedStats: PlayerStats = {
-        ...statsRef.current,
-        ballsPocketed: statsRef.current.ballsPocketed + nonCuePocketed,
-      };
-      statsRef.current = updatedStats;
-      setStats(updatedStats);
-      savePoolStats(updatedStats);
+      commitStats((s) => ({ ...s, ballsPocketed: s.ballsPocketed + nonCuePocketed }));
+      bumpMission('pocket_balls', nonCuePocketed);
+      if (settingsRef.current.mode === 'practice') {
+        bumpMission('practice_shots', nonCuePocketed);
+      }
     }
 
     if (resolved.bannerTone === 'foul' && !resolved.gameOver) {
@@ -405,34 +550,102 @@ export function App() {
 
     if (resolved.gameOver) {
       poolAudio.playWinFanfare();
-      const s = statsRef.current;
+      const isPractice = settingsRef.current.mode === 'practice';
       const isHumanWin = resolved.gameOver.winner === 0;
-      const nextStreak =
-        settingsRef.current.mode === 'practice'
-          ? s.currentStreak
-          : isHumanWin
-          ? s.currentStreak + 1
-          : 0;
-      const updatedStats: PlayerStats = {
-        ...s,
-        matchesPlayed:
-          settingsRef.current.mode === 'practice' ? s.matchesPlayed : s.matchesPlayed + 1,
-        wins:
-          settingsRef.current.mode === 'practice' ? s.wins : s.wins + (isHumanWin ? 1 : 0),
-        losses:
-          settingsRef.current.mode === 'practice' ? s.losses : s.losses + (isHumanWin ? 0 : 1),
-        currentStreak: nextStreak,
-        bestStreak: Math.max(s.bestStreak, nextStreak),
+      const tour = prev.tourId ? TOUR_ARENAS.find((t) => t.id === prev.tourId) ?? null : null;
+
+      let coinsDelta = 0;
+      let trophiesDelta = 0;
+      let xpEarned = isPractice ? 60 : isHumanWin ? 140 : 45;
+      let ringEarnedName: string | null = null;
+      let chestEarned = false;
+
+      if (!isPractice) {
+        if (isHumanWin) {
+          coinsDelta = tour ? tour.prize : Math.max(2000, prev.prizeCoins);
+          trophiesDelta = tour ? tour.trophyWin : 15;
+        } else {
+          coinsDelta = tour ? -tour.entryFee : 0;
+          trophiesDelta = tour ? -tour.trophyLoss : 0;
+        }
+      } else {
+        coinsDelta = 500;
+      }
+
+      commitStats((s) => {
+        let nextCoins = Math.max(0, s.coins + coinsDelta);
+        let nextTrophies = Math.max(0, s.trophies + trophiesDelta);
+        let nextTourTrophies = { ...s.tourTrophies };
+        let nextRings = [...s.rings];
+        let nextChests = s.chests.map((c) => ({ ...c }));
+
+        if (tour && !isPractice) {
+          const curTourT = Math.max(0, (nextTourTrophies[tour.id] ?? 0) + trophiesDelta);
+          nextTourTrophies[tour.id] = curTourT;
+          if (isHumanWin && curTourT >= tour.trophyTarget && !nextRings.includes(tour.id)) {
+            nextRings.push(tour.id);
+            ringEarnedName = tour.ringName;
+          }
+        }
+
+        // Award a Victory Chest in first empty slot on win
+        if (isHumanWin && !isPractice) {
+          const emptyIdx = nextChests.findIndex((c) => c.empty);
+          if (emptyIdx !== -1) {
+            nextChests[emptyIdx] = {
+              ...nextChests[emptyIdx],
+              empty: false,
+              unlockAtMs: 0,
+              tier: tour && tour.entryFee >= 50000 ? 'epic' : tour && tour.entryFee >= 10000 ? 'rare' : 'classic',
+            };
+            chestEarned = true;
+          }
+        }
+
+        const nextStreak = isPractice ? s.currentStreak : isHumanWin ? s.currentStreak + 1 : 0;
+        let updated: PlayerStats = {
+          ...s,
+          coins: nextCoins,
+          trophies: nextTrophies,
+          winChips: isHumanWin && !isPractice ? s.winChips + coinsDelta : s.winChips,
+          tourTrophies: nextTourTrophies,
+          rings: nextRings,
+          chests: nextChests,
+          matchesPlayed: isPractice ? s.matchesPlayed : s.matchesPlayed + 1,
+          wins: isPractice ? s.wins : s.wins + (isHumanWin ? 1 : 0),
+          losses: isPractice ? s.losses : s.losses + (isHumanWin ? 0 : 1),
+          currentStreak: nextStreak,
+          bestStreak: Math.max(s.bestStreak, nextStreak),
+          seasonXp: Math.min(1000, s.seasonXp + (isHumanWin ? 85 : 25)),
+        };
+        updated = addXpAndLevelUp(updated, xpEarned);
+        return updated;
+      });
+
+      if (!isPractice) {
+        bumpMission('play_matches', 1);
+        if (isHumanWin) bumpMission('win_matches', 1);
+      }
+
+      resolved.gameOver = {
+        ...resolved.gameOver,
+        coinsDelta,
+        trophiesDelta,
+        xpEarned,
+        ringEarnedName,
+        chestEarned,
       };
-      statsRef.current = updatedStats;
-      setStats(updatedStats);
-      savePoolStats(updatedStats);
+      snapshotRef.current = resolved;
+      setSnapshot(resolved);
       setScreen('GAME_OVER');
       resetAiState();
+      return;
     }
-  }, [resetAiState]);
 
-  // Helper to convert viewport pointer coordinates into logical table surface space
+    snapshotRef.current = resolved;
+    setSnapshot(resolved);
+  }, [bumpMission, commitStats, resetAiState]);
+
   const clientToTable = useCallback((clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
     if (!canvas) return { tx: TABLE_W / 2, ty: TABLE_H / 2 };
@@ -456,7 +669,6 @@ export function App() {
     );
   }, []);
 
-  // Canvas pointer handlers (aiming + ball-in-hand cue placement)
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     poolAudio.unlock();
     if (!isHumanTurn()) return;
@@ -464,20 +676,15 @@ export function App() {
       setShowSpinPopover(false);
       return;
     }
-
     const snap = snapshotRef.current;
     const cue = snap.balls.find((b) => b.id === 0);
     if (!cue || cue.pocketed) return;
-
     const { tx, ty } = clientToTable(e.clientX, e.clientY);
     e.currentTarget.setPointerCapture(e.pointerId);
-
-    // If ball-in-hand and pointer grabs near cue ball, drag cue ball
     if (snap.ballInHand && Math.hypot(tx - cue.x, ty - cue.y) <= BALL_R * 3.0) {
       draggingCueBallRef.current = true;
       return;
     }
-
     draggingAimRef.current = true;
     aimAngleRef.current = Math.atan2(ty - cue.y, tx - cue.x);
   };
@@ -487,9 +694,7 @@ export function App() {
     const snap = snapshotRef.current;
     const cue = snap.balls.find((b) => b.id === 0);
     if (!cue || cue.pocketed) return;
-
     const { tx, ty } = clientToTable(e.clientX, e.clientY);
-
     if (draggingCueBallRef.current && snap.ballInHand) {
       const maxX = snap.ballInHandBehindLine ? HEAD_STRING_X - BALL_R : TABLE_W - BALL_R;
       const nx = Math.max(BALL_R, Math.min(maxX, tx));
@@ -508,11 +713,8 @@ export function App() {
       }
       return;
     }
-
-    if (draggingAimRef.current) {
-      if (Math.hypot(tx - cue.x, ty - cue.y) > 8) {
-        aimAngleRef.current = Math.atan2(ty - cue.y, tx - cue.x);
-      }
+    if (draggingAimRef.current && Math.hypot(tx - cue.x, ty - cue.y) > 8) {
+      aimAngleRef.current = Math.atan2(ty - cue.y, tx - cue.x);
     }
   };
 
@@ -521,7 +723,6 @@ export function App() {
     draggingAimRef.current = false;
   };
 
-  // Left vertical pull-back cue stick power meter handlers
   const handlePowerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     poolAudio.unlock();
     if (!isHumanTurn()) return;
@@ -550,7 +751,7 @@ export function App() {
     e.stopPropagation();
     powerBarDraggingRef.current = false;
     const releasePower = powerRef.current;
-    if (releasePower >= 0.06 && isHumanTurn()) {
+    if (releasePower >= 0.05 && isHumanTurn()) {
       executeShot(aimAngleRef.current, releasePower, spinRef.current);
     } else {
       powerRef.current = 0;
@@ -559,11 +760,12 @@ export function App() {
     }
   };
 
-  // Keyboard accessibility for desktop playtesting (arrows aim, space shoots, Esc pauses)
+  // Keyboard desktop helpers
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (showSpinPopover) setShowSpinPopover(false);
+        if (activeModal !== 'none') setActiveModal('none');
+        else if (showSpinPopover) setShowSpinPopover(false);
         else if (screenRef.current === 'PLAYING') setScreen('PAUSED');
         else if (screenRef.current === 'PAUSED') setScreen('PLAYING');
         return;
@@ -587,9 +789,8 @@ export function App() {
         e.preventDefault();
         spaceChargingRef.current = false;
         const p = powerRef.current;
-        if (p >= 0.06 && isHumanTurn()) {
-          executeShot(aimAngleRef.current, p, spinRef.current);
-        } else {
+        if (p >= 0.05 && isHumanTurn()) executeShot(aimAngleRef.current, p, spinRef.current);
+        else {
           powerRef.current = 0;
           setPowerUi(0);
           setIsChargingPower(false);
@@ -602,10 +803,12 @@ export function App() {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [executeShot, isHumanTurn, showSpinPopover]);
+  }, [activeModal, executeShot, isHumanTurn, showSpinPopover]);
 
-  // Main 60 FPS Canvas & Physics RAF Loop
+  // 60 FPS Simulation & Render Loop (only active on PLAYING / PAUSED / GAME_OVER screens)
+  const inTableView = screen === 'PLAYING' || screen === 'PAUSED' || screen === 'GAME_OVER';
   useEffect(() => {
+    if (!inTableView) return;
     if (!rendererRef.current) rendererRef.current = new PoolTableRenderer();
     const renderer = rendererRef.current;
 
@@ -643,8 +846,8 @@ export function App() {
       const snap = snapshotRef.current;
       const cfg = settingsRef.current;
       const curScreen = screenRef.current;
+      const effectiveSpeed = snap.speedOverride ?? cfg.ballSpeed;
 
-      // Desktop spacebar smooth oscillation charging
       if (spaceChargingRef.current && isHumanTurn()) {
         let nextP = powerRef.current + spaceChargeDirRef.current * dt * 0.95;
         if (nextP >= 1) {
@@ -658,30 +861,22 @@ export function App() {
         setPowerUi(nextP);
       }
 
-      // Physics simulation step when playing
       if (curScreen === 'PLAYING' && shotInProgressRef.current) {
         const events = stepPhysics(
           snap.balls,
           dt,
           shotRecordRef.current,
           activeSpinRef.current,
-          () => pocketOrderRef.current++
+          () => pocketOrderRef.current++,
+          effectiveSpeed
         );
-        if (events.ballCollisions > 0) {
-          poolAudio.playBallHit(events.maxBallImpactSpeed);
-        }
-        if (events.railHits > 0) {
-          poolAudio.playRailHit(events.maxRailImpactSpeed);
-        }
+        if (events.ballCollisions > 0) poolAudio.playBallHit(events.maxBallImpactSpeed);
+        if (events.railHits > 0) poolAudio.playRailHit(events.maxRailImpactSpeed);
         if (events.pocketedThisStep.length > 0) {
           poolAudio.playPocketDrop();
-          // Trigger light UI refresh for chrome ball return tray
           setSnapshot((prev) => ({ ...prev, balls: [...prev.balls] }));
         }
-
-        if (!isAnyBallMoving(snap.balls)) {
-          finishShotAndResolve();
-        }
+        if (!isAnyBallMoving(snap.balls)) finishShotAndResolve();
       }
 
       // AI Opponent Turn State Machine
@@ -728,8 +923,7 @@ export function App() {
           ai.timer += dt;
           const dur = 0.42;
           const t = Math.min(1, ai.timer / dur);
-          const p = ai.plan.power * t;
-          powerRef.current = p;
+          powerRef.current = ai.plan.power * t;
           if (t >= 1) {
             const shotAngle = ai.plan.angle;
             const shotPower = ai.plan.power;
@@ -741,7 +935,6 @@ export function App() {
         resetAiState();
       }
 
-      // Render table frame
       resizeCanvas();
       const canvas = canvasRef.current;
       if (canvas) {
@@ -769,6 +962,10 @@ export function App() {
               ? computeAimPrediction(snap.balls, aimAngleRef.current, legalIds)
               : null;
 
+          const cueDesign = getCueById(statsRef.current.equippedCueId);
+          const cueLevel = statsRef.current.cueLevels[cueDesign.id] ?? 1;
+          const cueEff = getEffectiveCueStats(cueDesign, cueLevel);
+
           const transform = renderer.render(ctx, vw, vh, {
             balls: snap.balls,
             themeId: cfg.tableTheme,
@@ -783,12 +980,13 @@ export function App() {
             ballInHandBehindLine: snap.ballInHandBehindLine,
             ballInHandValid: ballInHandValidRef.current,
             aiAnimating: activePlayer.isAi && showCue,
+            cueDesign,
+            aimLengthMult: activePlayer.isAi ? 1 : cueEff.aimLengthMult,
           });
           renderTransformRef.current = transform;
           ctx.restore();
         }
       }
-
       rafId = window.requestAnimationFrame(frame);
     };
 
@@ -797,14 +995,178 @@ export function App() {
       window.cancelAnimationFrame(rafId);
       ro.disconnect();
     };
-  }, [executeShot, finishShotAndResolve, isHumanTurn, resetAiState]);
+  }, [executeShot, finishShotAndResolve, inTableView, isHumanTurn, resetAiState]);
 
-  // Derived HUD collections
-  const pocketedTrayBalls = useMemo(() => {
-    return snapshot.balls
-      .filter((b) => b.id !== 0 && b.pocketed)
-      .sort((a, b) => a.pocketOrder - b.pocketOrder);
-  }, [snapshot.balls]);
+  // Lobby reward & progression handlers
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const dailyReady = stats.lastDailyClaimDate !== todayStr;
+  const claimableMissions = useMemo(
+    () => stats.missions.filter((m) => !m.claimed && m.progress >= m.target).length,
+    [stats.missions]
+  );
+
+  const handleOpenChest = (slotIndex: number) => {
+    const chest = stats.chests[slotIndex];
+    if (!chest || chest.empty) {
+      showToast('Win a 1v1 match to earn a Victory Chest!');
+      return;
+    }
+    const now = Date.now();
+    if (chest.unlockAtMs === 0) {
+      commitStats((prev) => ({
+        ...prev,
+        chests: prev.chests.map((c) =>
+          c.slotIndex === slotIndex
+            ? { ...c, unlockAtMs: now + 8000 } // brisk 8s unlock so players enjoy instant gratification
+            : c
+        ),
+      }));
+      showToast('Chest unlocking! Ready in 8 seconds');
+      return;
+    }
+    if (chest.unlockAtMs > now) {
+      const rem = Math.ceil((chest.unlockAtMs - now) / 1000);
+      showToast(`Unlocks in ${rem}s...`);
+      return;
+    }
+    const bonusCoins = chest.tier === 'epic' ? 18000 : chest.tier === 'rare' ? 8500 : 3500;
+    const bonusCash = chest.tier === 'epic' ? 6 : chest.tier === 'rare' ? 3 : 1;
+    commitStats((prev) => {
+      const updated = addXpAndLevelUp(
+        {
+          ...prev,
+          coins: prev.coins + bonusCoins,
+          cash: prev.cash + bonusCash,
+          chests: prev.chests.map((c) =>
+            c.slotIndex === slotIndex ? { ...c, empty: true, unlockAtMs: 0 } : c
+          ),
+        },
+        90
+      );
+      return updated;
+    });
+    poolAudio.playWinFanfare();
+    showToast(`Opened Chest: +${formatChips(bonusCoins)} Coins & +${bonusCash} Cash!`);
+  };
+
+  const handleClaimMission = (missionId: string) => {
+    const m = stats.missions.find((x) => x.id === missionId);
+    if (!m || m.claimed || m.progress < m.target) return;
+    commitStats((prev) =>
+      addXpAndLevelUp(
+        {
+          ...prev,
+          coins: prev.coins + m.rewardCoins,
+          cash: prev.cash + m.rewardCash,
+          seasonXp: Math.min(1000, prev.seasonXp + 75),
+          missions: prev.missions.map((x) =>
+            x.id === missionId ? { ...x, claimed: true } : x
+          ),
+        },
+        m.rewardXp
+      )
+    );
+    poolAudio.playWinFanfare();
+    showToast(`Mission Reward: +${formatChips(m.rewardCoins)} Coins!`);
+  };
+
+  const handleClaimDaily = () => {
+    if (!dailyReady) return;
+    const row = DAILY_REWARDS_TABLE[(stats.dailyStreakDay - 1) % DAILY_REWARDS_TABLE.length];
+    commitStats((prev) =>
+      addXpAndLevelUp(
+        {
+          ...prev,
+          coins: prev.coins + row.coins,
+          cash: prev.cash + row.cash,
+          lastDailyClaimDate: todayStr,
+          dailyStreakDay: prev.dailyStreakDay >= 7 ? 1 : prev.dailyStreakDay + 1,
+        },
+        100
+      )
+    );
+    poolAudio.playWinFanfare();
+    showToast(`Day ${row.day} Claimed: +${formatChips(row.coins)} Coins & +${row.cash} Cash!`);
+  };
+
+  const handleClaimSeasonTier = (tierNum: number) => {
+    const tier = SEASON_PASS_TIERS.find((t) => t.tier === tierNum);
+    if (!tier || stats.seasonXp < tier.xpNeeded || stats.seasonClaimedTiers.includes(tierNum)) return;
+    commitStats((prev) => ({
+      ...prev,
+      coins: prev.coins + tier.coins,
+      cash: prev.cash + tier.cash,
+      seasonClaimedTiers: [...prev.seasonClaimedTiers, tierNum],
+    }));
+    poolAudio.playWinFanfare();
+    showToast(`Pool Pass Tier ${tierNum}: +${formatChips(tier.coins)} Coins!`);
+  };
+
+  const handleBuyCue = (cue: CueDesign) => {
+    if (cue.id in stats.cueLevels) return;
+    if (cue.priceCash > 0 && stats.cash < cue.priceCash) return;
+    if (cue.priceCash === 0 && stats.coins < cue.priceCoins) return;
+    commitStats((prev) => ({
+      ...prev,
+      cash: prev.cash - cue.priceCash,
+      coins: prev.coins - cue.priceCoins,
+      cueLevels: { ...prev.cueLevels, [cue.id]: 1 },
+      equippedCueId: cue.id,
+    }));
+    poolAudio.playWinFanfare();
+    showToast(`Unlocked & Equipped ${cue.name}!`);
+  };
+
+  const handleUpgradeCue = (cue: CueDesign) => {
+    const curLvl = stats.cueLevels[cue.id];
+    if (!curLvl || curLvl >= cue.maxLevel) return;
+    const cost = getCueUpgradeCost(cue, curLvl);
+    if (stats.coins < cost) return;
+    commitStats((prev) => ({
+      ...prev,
+      coins: prev.coins - cost,
+      cueLevels: { ...prev.cueLevels, [cue.id]: curLvl + 1 },
+    }));
+    poolAudio.playPocketDrop();
+    showToast(`${cue.name} upgraded to LV ${curLvl + 1}!`);
+  };
+
+  const handleClaimMilestone = (trophiesReq: number) => {
+    const m = TROPHY_MILESTONES.find((x) => x.trophiesRequired === trophiesReq);
+    if (!m || stats.trophies < m.trophiesRequired || stats.claimedTrophyMilestones.includes(trophiesReq))
+      return;
+    commitStats((prev) => ({
+      ...prev,
+      coins: prev.coins + m.rewardCoins,
+      cash: prev.cash + m.rewardCash,
+      claimedTrophyMilestones: [...prev.claimedTrophyMilestones, trophiesReq],
+      ...(m.rewardCueId ? { cueLevels: { ...prev.cueLevels, [m.rewardCueId]: 1 } } : {}),
+    }));
+    poolAudio.playWinFanfare();
+    showToast(`Trophy Road Claimed: +${formatChips(m.rewardCoins)} Coins!`);
+  };
+
+  const handleOpenSurpriseChest = (cashCost: number) => {
+    if (stats.cash < cashCost) return;
+    const locked = CUE_CATALOG.filter((c) => !(c.id in stats.cueLevels));
+    const pick = locked.length > 0 ? locked[Math.floor(Math.random() * Math.min(35, locked.length))] : null;
+    commitStats((prev) => ({
+      ...prev,
+      cash: prev.cash - cashCost,
+      coins: prev.coins + 5000,
+      ...(pick ? { cueLevels: { ...prev.cueLevels, [pick.id]: 1 } } : {}),
+    }));
+    poolAudio.playWinFanfare();
+    showToast(pick ? `Unlocked ${pick.name} + 5K Coins!` : 'Bonus +5K Coins!');
+  };
+
+  const pocketedTrayBalls = useMemo(
+    () =>
+      snapshot.balls
+        .filter((b) => b.id !== 0 && b.pocketed)
+        .sort((a, b) => a.pocketOrder - b.pocketOrder),
+    [snapshot.balls]
+  );
 
   const p1Slots = useMemo(
     () =>
@@ -816,7 +1178,6 @@ export function App() {
       ),
     [snapshot.balls, snapshot.players, snapshot.tableOpen, settings.mode]
   );
-
   const p2Slots = useMemo(
     () =>
       getDisplaySlots(
@@ -836,282 +1197,335 @@ export function App() {
 
   const spinDotLeft = 50 + spin.x * 36;
   const spinDotTop = 50 - spin.y * 36;
+  const activeSpeedMode = snapshot.speedOverride ?? settings.ballSpeed;
+  const effectiveDisplayedPowerPct = Math.round(powerUi * settings.cuePowerPercent);
+
+  const cycleInMatchSpeed = () => {
+    const idx = SPEED_CYCLE.indexOf(activeSpeedMode);
+    const next = SPEED_CYCLE[(idx + 1) % SPEED_CYCLE.length];
+    updateSettings({ ballSpeed: next });
+    setSnapshot((prev) => ({ ...prev, speedOverride: undefined }));
+    showToast(`Ball Speed: ${BALL_SPEED_CONFIGS[next].label}`);
+  };
 
   return (
-    <div className="fixed inset-0 flex flex-col bg-[#06120C] text-white overflow-hidden select-none touch-none">
-      {/* Top Miniclip-inspired HUD Bar */}
-      <header className="h-12 sm:h-14 shrink-0 px-2 sm:px-3 flex items-center justify-between gap-2 bg-gradient-to-b from-[#0f172a] via-[#0c1420] to-[#081018]/95 border-b border-white/10 z-20">
-        {/* Left Menu Button */}
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              poolAudio.unlock();
-              setShowSpinPopover(false);
-              if (screen === 'PLAYING') setScreen('PAUSED');
-              else if (screen === 'PAUSED') setScreen('PLAYING');
-            }}
-            aria-label="Open menu and settings"
-            className="w-9 h-9 rounded-xl bg-gradient-to-b from-emerald-400 to-emerald-600 text-[#03140b] flex items-center justify-center shadow-[0_2px_10px_rgba(16,185,129,0.4)] active:scale-95 transition"
-          >
-            <Menu className="w-5 h-5 stroke-[2.5]" />
-          </button>
-        </div>
+    <div className="fixed inset-0 overflow-hidden bg-[#06120C] text-white select-none touch-none">
+      {/* HOME LOBBY SCREEN (Screenshot 1) */}
+      {screen === 'HOME_LOBBY' && (
+        <HomeLobbyScreen
+          stats={stats}
+          settings={settings}
+          claimableMissions={claimableMissions}
+          dailyReady={dailyReady}
+          onOpenMatchLobby={() => setScreen('MATCH_LOBBY')}
+          onOpenProfile={() => setScreen('PROFILE')}
+          onOpenModal={(m) => {
+            setCueModalFocusId(null);
+            setActiveModal(m);
+          }}
+          onOpenSettings={() => setSettingsOpenFromLobby(true)}
+          onOpenChest={handleOpenChest}
+          onOpenCueById={(id) => {
+            setCueModalFocusId(id);
+            setActiveModal('cues');
+          }}
+        />
+      )}
 
-        {/* Center Match Scoreboard: P1 | Badge | P2 */}
-        <div className="flex-1 min-w-0 max-w-[780px] flex items-center justify-center gap-1.5 sm:gap-3">
-          {/* Player 1 */}
-          <div className="flex-1 min-w-0 flex items-center justify-end gap-1.5 sm:gap-2">
-            <div className="min-w-0 flex flex-col items-end">
-              <div className="flex items-center gap-1.5">
-                {snapshot.players[0].group && (
-                  <span className="hidden sm:inline text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
-                    {snapshot.players[0].group === 'solid' ? 'Solids' : 'Stripes'}
-                  </span>
-                )}
-                <span className="text-[11px] sm:text-xs font-extrabold truncate max-w-[90px] sm:max-w-[140px]">
-                  {snapshot.players[0].name}
+      {/* 1v1 CITY TOUR CAROUSEL (Screenshot 3) */}
+      {screen === 'MATCH_LOBBY' && (
+        <MatchLobbyCarousel
+          stats={stats}
+          settings={settings}
+          claimableMissions={claimableMissions}
+          onBack={() => setScreen('HOME_LOBBY')}
+          onOpenProfile={() => setScreen('PROFILE')}
+          onOpenModal={(m) => {
+            setCueModalFocusId(null);
+            setActiveModal(m);
+          }}
+          onOpenSettings={() => setSettingsOpenFromLobby(true)}
+          onUpdateSettings={updateSettings}
+          onSelectArena={handleSelectArena}
+        />
+      )}
+
+      {/* PROFILE & TROPHY ROAD (Screenshot 2) */}
+      {screen === 'PROFILE' && (
+        <ProfileTrophyScreen
+          stats={stats}
+          settings={settings}
+          onBack={() => setScreen('HOME_LOBBY')}
+          onOpenSettings={() => setSettingsOpenFromLobby(true)}
+          onOpenCues={() => {
+            setCueModalFocusId(null);
+            setActiveModal('cues');
+          }}
+          onUpdateName={(name) => updateSettings({ player1Name: name })}
+          onSelectAvatar={(avatarId) => commitStats((prev) => ({ ...prev, avatarId }))}
+          onClaimMilestone={handleClaimMilestone}
+        />
+      )}
+
+      {/* LIVE 3D-SHADED 8 BALL POOL GAMEPLAY */}
+      {inTableView && (
+        <div className="fixed inset-0 flex flex-col bg-[#06120C] overflow-hidden">
+          <header className="h-12 sm:h-14 shrink-0 px-2 sm:px-3 flex items-center justify-between gap-2 bg-gradient-to-b from-[#2b1a44] via-[#131829] to-[#081018]/95 border-b border-white/10 z-20">
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  poolAudio.unlock();
+                  setShowSpinPopover(false);
+                  if (screen === 'PLAYING') setScreen('PAUSED');
+                  else if (screen === 'PAUSED') setScreen('PLAYING');
+                }}
+                aria-label="Open menu and settings"
+                className="w-9 h-9 rounded-xl bg-gradient-to-b from-emerald-400 to-emerald-600 text-[#03140b] flex items-center justify-center shadow active:scale-95 transition"
+              >
+                <Menu className="w-5 h-5 stroke-[2.5]" />
+              </button>
+              <button
+                type="button"
+                onClick={cycleInMatchSpeed}
+                title="Cycle Ball Speed"
+                className="hidden sm:flex items-center gap-1 px-2 h-8 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-[10px] font-black text-amber-200 active:scale-95 transition"
+              >
+                <Gauge className="w-3.5 h-3.5" />
+                {BALL_SPEED_CONFIGS[activeSpeedMode].label}
+              </button>
+            </div>
+
+            <div className="flex-1 min-w-0 max-w-[780px] flex items-center justify-center gap-1.5 sm:gap-3">
+              {/* Player 1 */}
+              <div className="flex-1 min-w-0 flex items-center justify-end gap-1.5 sm:gap-2">
+                <div className="min-w-0 flex flex-col items-end">
+                  <div className="flex items-center gap-1.5">
+                    {snapshot.players[0].group && (
+                      <span className="hidden sm:inline text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
+                        {snapshot.players[0].group === 'solid' ? 'Solids' : 'Stripes'}
+                      </span>
+                    )}
+                    <span className="text-[11px] sm:text-xs font-extrabold truncate max-w-[85px] sm:max-w-[140px]">
+                      {snapshot.players[0].name}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-0.5 sm:gap-1 mt-0.5">
+                    {p1Slots.map((id, idx) => (
+                      <MiniBallSlot key={idx} ballId={id} />
+                    ))}
+                  </div>
+                </div>
+                <div
+                  className={`w-8 h-8 sm:w-10 sm:h-10 rounded-xl shrink-0 flex items-center justify-center font-['Outfit'] font-extrabold text-xs sm:text-sm border-2 transition ${
+                    snapshot.currentPlayer === 0 && !snapshot.gameOver
+                      ? 'border-emerald-400 shadow-[0_0_12px_rgba(34,197,94,0.75)] scale-105'
+                      : 'border-white/15 opacity-75'
+                  }`}
+                  style={{ backgroundColor: snapshot.players[0].avatarColor }}
+                >
+                  {snapshot.players[0].initials}
+                </div>
+              </div>
+
+              {/* Center Prize / Turn Badge */}
+              <div className="shrink-0 flex flex-col items-center justify-center px-2 sm:px-3 py-1 rounded-xl bg-gradient-to-b from-amber-500/25 to-amber-900/25 border border-amber-400/35 min-w-[66px]">
+                <span className="text-[8px] font-bold uppercase tracking-widest text-amber-300/90 leading-none">
+                  {settings.mode === 'practice'
+                    ? 'Practice'
+                    : snapshot.prizeCoins > 0
+                    ? formatChips(snapshot.prizeCoins)
+                    : `Turn ${snapshot.turnCount + 1}`}
+                </span>
+                <span className="font-mono text-xs font-black text-amber-200 leading-tight mt-0.5">
+                  {settings.mode === 'practice'
+                    ? `${snapshot.pocketedCount[0]}/15`
+                    : `${snapshot.pocketedCount[0]}–${snapshot.pocketedCount[1]}`}
                 </span>
               </div>
-              <div className="flex items-center gap-0.5 sm:gap-1 mt-0.5">
-                {p1Slots.map((id, idx) => (
-                  <MiniBallSlot key={idx} ballId={id} />
-                ))}
+
+              {/* Player 2 */}
+              <div className="flex-1 min-w-0 flex items-center justify-start gap-1.5 sm:gap-2">
+                <div
+                  className={`w-8 h-8 sm:w-10 sm:h-10 rounded-xl shrink-0 flex items-center justify-center font-['Outfit'] font-extrabold text-xs sm:text-sm border-2 transition ${
+                    snapshot.currentPlayer === 1 && !snapshot.gameOver
+                      ? 'border-rose-400 shadow-[0_0_12px_rgba(244,63,94,0.75)] scale-105'
+                      : 'border-white/15 opacity-75'
+                  }`}
+                  style={{ backgroundColor: snapshot.players[1].avatarColor }}
+                >
+                  {snapshot.players[1].initials}
+                </div>
+                <div className="min-w-0 flex flex-col items-start">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] sm:text-xs font-extrabold truncate max-w-[85px] sm:max-w-[140px]">
+                      {snapshot.players[1].name}
+                    </span>
+                    {snapshot.players[1].group && (
+                      <span className="hidden sm:inline text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-400/30">
+                        {snapshot.players[1].group === 'solid' ? 'Solids' : 'Stripes'}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-0.5 sm:gap-1 mt-0.5">
+                    {p2Slots.map((id, idx) => (
+                      <MiniBallSlot key={idx} ballId={id} />
+                    ))}
+                  </div>
+                </div>
               </div>
             </div>
-            <div
-              className={`w-8 h-8 sm:w-10 sm:h-10 rounded-xl shrink-0 flex items-center justify-center font-['Outfit'] font-extrabold text-xs sm:text-sm border-2 transition ${
-                snapshot.currentPlayer === 0 && !snapshot.gameOver
-                  ? 'border-emerald-400 shadow-[0_0_12px_rgba(34,197,94,0.75)] scale-105'
-                  : 'border-white/15 opacity-75'
-              }`}
-              style={{ backgroundColor: snapshot.players[0].avatarColor }}
-            >
-              {snapshot.players[0].initials}
-            </div>
-          </div>
 
-          {/* Center Emblem Badge */}
-          <div className="shrink-0 flex flex-col items-center justify-center px-2 sm:px-3 py-1 rounded-xl bg-gradient-to-b from-amber-500/25 to-amber-900/25 border border-amber-400/35 min-w-[60px]">
-            <span className="text-[8px] font-bold uppercase tracking-widest text-amber-300/90 leading-none">
-              {settings.mode === 'practice'
-                ? 'Practice'
-                : snapshot.tableOpen
-                ? 'Open'
-                : `Turn ${snapshot.turnCount + 1}`}
-            </span>
-            <span className="font-mono text-xs font-black text-amber-200 leading-tight mt-0.5">
-              {settings.mode === 'practice'
-                ? `${snapshot.pocketedCount[0]}/15`
-                : `${snapshot.pocketedCount[0]}–${snapshot.pocketedCount[1]}`}
-            </span>
-          </div>
-
-          {/* Player 2 / AI */}
-          <div className="flex-1 min-w-0 flex items-center justify-start gap-1.5 sm:gap-2">
-            <div
-              className={`w-8 h-8 sm:w-10 sm:h-10 rounded-xl shrink-0 flex items-center justify-center font-['Outfit'] font-extrabold text-xs sm:text-sm border-2 transition ${
-                snapshot.currentPlayer === 1 && !snapshot.gameOver
-                  ? 'border-rose-400 shadow-[0_0_12px_rgba(244,63,94,0.75)] scale-105'
-                  : 'border-white/15 opacity-75'
-              }`}
-              style={{ backgroundColor: snapshot.players[1].avatarColor }}
-            >
-              {snapshot.players[1].initials}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => updateSettings({ soundEnabled: !settings.soundEnabled })}
+                aria-label="Toggle sound"
+                className="hidden sm:flex w-8 h-8 rounded-lg bg-white/10 hover:bg-white/15 items-center justify-center text-white/80 active:scale-95 transition"
+              >
+                {settings.soundEnabled ? (
+                  <Volume2 className="w-4 h-4" />
+                ) : (
+                  <VolumeX className="w-4 h-4 text-rose-300" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (controlsLocked) return;
+                  poolAudio.unlock();
+                  setShowSpinPopover((v) => !v);
+                }}
+                aria-label="Cue ball spin English"
+                className={`relative w-9 h-9 rounded-full shrink-0 border-2 shadow-lg transition active:scale-95 ${
+                  showSpinPopover
+                    ? 'border-emerald-400 ring-2 ring-emerald-400/40'
+                    : 'border-white/35'
+                } ${controlsLocked ? 'opacity-50' : ''}`}
+                style={{
+                  background:
+                    'radial-gradient(circle at 33% 30%, #ffffff 0%, #efeee7 55%, #b8b6ad 100%)',
+                }}
+              >
+                <span
+                  className="absolute w-2.5 h-2.5 rounded-full -translate-x-1/2 -translate-y-1/2 border border-white shadow-sm"
+                  style={{
+                    left: `${spinDotLeft}%`,
+                    top: `${spinDotTop}%`,
+                    backgroundColor: '#dc2626',
+                  }}
+                />
+              </button>
             </div>
-            <div className="min-w-0 flex flex-col items-start">
-              <div className="flex items-center gap-1.5">
-                <span className="text-[11px] sm:text-xs font-extrabold truncate max-w-[90px] sm:max-w-[140px]">
-                  {snapshot.players[1].name}
-                </span>
-                {snapshot.players[1].group && (
-                  <span className="hidden sm:inline text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-400/30">
-                    {snapshot.players[1].group === 'solid' ? 'Solids' : 'Stripes'}
-                  </span>
+          </header>
+
+          <main className="flex-1 min-h-0 flex items-stretch relative overflow-hidden">
+            {screen === 'PLAYING' && snapshot.bannerMessage && (
+              <div
+                className="pointer-events-none absolute top-1.5 left-1/2 -translate-x-1/2 z-10 px-3 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold tracking-wide shadow-md backdrop-blur-sm border max-w-[82%] truncate"
+                style={{
+                  backgroundColor:
+                    snapshot.bannerTone === 'foul'
+                      ? 'rgba(127, 29, 29, 0.85)'
+                      : snapshot.bannerTone === 'good'
+                      ? 'rgba(6, 78, 59, 0.85)'
+                      : 'rgba(15, 23, 42, 0.72)',
+                  borderColor:
+                    snapshot.bannerTone === 'foul'
+                      ? 'rgba(248, 113, 113, 0.45)'
+                      : snapshot.bannerTone === 'good'
+                      ? 'rgba(52, 211, 153, 0.45)'
+                      : 'rgba(255, 255, 255, 0.14)',
+                  color:
+                    snapshot.bannerTone === 'foul'
+                      ? '#fecaca'
+                      : snapshot.bannerTone === 'good'
+                      ? '#a7f3d0'
+                      : '#e2e8f0',
+                }}
+              >
+                {snapshot.bannerMessage}
+              </div>
+            )}
+
+            {/* Left Vertical Pull-Back Cue Stick Power Meter */}
+            <aside className="w-11 sm:w-14 shrink-0 flex flex-col items-center justify-center py-4 px-1 bg-gradient-to-r from-[#040a07] to-transparent z-10">
+              <div
+                ref={powerBarRef}
+                onPointerDown={handlePowerPointerDown}
+                onPointerMove={handlePowerPointerMove}
+                onPointerUp={handlePowerPointerUp}
+                onPointerCancel={handlePowerPointerUp}
+                className={`relative w-8 sm:w-10 h-full max-h-[300px] rounded-xl border-2 border-[#b6894b]/75 bg-[#120b07]/90 shadow-[inset_0_4px_12px_rgba(0,0,0,0.8),0_4px_14px_rgba(0,0,0,0.5)] overflow-hidden flex justify-center touch-none cursor-ns-resize transition-opacity ${
+                  controlsLocked ? 'opacity-40 pointer-events-none' : 'opacity-100'
+                }`}
+              >
+                <div
+                  className="absolute left-0 right-0 top-0 transition-all duration-75"
+                  style={{
+                    height: `${Math.round(powerUi * 100)}%`,
+                    background:
+                      powerUi > 0.72
+                        ? 'linear-gradient(to bottom, #22c55e, #f59e0b, #ef4444)'
+                        : powerUi > 0.35
+                        ? 'linear-gradient(to bottom, #22c55e, #f59e0b)'
+                        : 'linear-gradient(to bottom, #10b981, #22c55e)',
+                    opacity: 0.48,
+                  }}
+                />
+                <div className="absolute inset-x-1 top-0 bottom-0 flex flex-col justify-between py-2 pointer-events-none opacity-35">
+                  {Array.from({ length: 9 }).map((_, i) => (
+                    <div key={i} className="w-full h-px bg-amber-100/60" />
+                  ))}
+                </div>
+                <div
+                  className="absolute left-1/2 -translate-x-1/2 w-2.5 sm:w-3 h-[76%] flex flex-col items-center pointer-events-none"
+                  style={{ top: `${6 + powerUi * 64}%` }}
+                >
+                  <div className="w-1.5 h-1.5 bg-sky-400 rounded-t-sm" />
+                  <div className="w-1.5 h-2 bg-amber-50" />
+                  <div className="w-2 flex-1 bg-gradient-to-r from-[#d4a562] via-[#f6e0b5] to-[#9b6c30] rounded-b-sm shadow-md" />
+                  <div className="w-2.5 h-2 bg-emerald-400" />
+                  <div className="w-2.5 h-12 bg-gradient-to-r from-[#3e1e0d] via-[#6e3a1e] to-[#231006] rounded-b-md" />
+                </div>
+                {isChargingPower && powerUi > 0.04 && (
+                  <div className="absolute bottom-1 inset-x-0 text-center text-[9px] font-mono font-black text-white drop-shadow">
+                    {effectiveDisplayedPowerPct}%
+                  </div>
                 )}
               </div>
-              <div className="flex items-center gap-0.5 sm:gap-1 mt-0.5">
-                {p2Slots.map((id, idx) => (
-                  <MiniBallSlot key={idx} ballId={id} />
+              <span className="mt-1.5 text-[8px] sm:text-[9px] font-bold uppercase tracking-wider text-amber-200/75">
+                {isChargingPower ? `${effectiveDisplayedPowerPct}%` : `Max ${settings.cuePowerPercent}%`}
+              </span>
+            </aside>
+
+            <div ref={canvasWrapRef} className="flex-1 min-w-0 relative overflow-hidden">
+              <canvas
+                ref={canvasRef}
+                onPointerDown={handleCanvasPointerDown}
+                onPointerMove={handleCanvasPointerMove}
+                onPointerUp={handleCanvasPointerUp}
+                onPointerCancel={handleCanvasPointerUp}
+                className="block w-full h-full touch-none cursor-crosshair"
+              />
+            </div>
+
+            <aside className="w-10 sm:w-12 shrink-0 flex flex-col items-center justify-center py-4 px-1 bg-gradient-to-l from-[#040a07] to-transparent z-10">
+              <div className="relative w-8 sm:w-9 h-full max-h-[300px] rounded-xl border-x-2 border-t-2 border-slate-400/55 bg-gradient-to-r from-zinc-900 via-zinc-800/90 to-zinc-950 shadow-[inset_0_0_12px_rgba(0,0,0,0.9),0_4px_12px_rgba(0,0,0,0.5)] flex flex-col-reverse items-center gap-1 py-1.5 overflow-hidden">
+                <div className="absolute inset-y-2 left-1/2 -translate-x-1/2 w-[3px] bg-white/10 rounded-full pointer-events-none" />
+                {pocketedTrayBalls.slice(-10).map((b) => (
+                  <TrayBall key={b.id} ball={b} />
                 ))}
               </div>
-            </div>
-          </div>
+              <span className="mt-1.5 text-[8px] sm:text-[9px] font-mono font-bold text-slate-300/60">
+                {pocketedTrayBalls.length}/15
+              </span>
+            </aside>
+          </main>
         </div>
+      )}
 
-        {/* Right Controls: Sound Toggle + Spin/English Cue Ball */}
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => updateSettings({ soundEnabled: !settings.soundEnabled })}
-            aria-label="Toggle sound"
-            className="hidden sm:flex w-8 h-8 rounded-lg bg-white/10 hover:bg-white/15 items-center justify-center text-white/80 active:scale-95 transition"
-          >
-            {settings.soundEnabled ? (
-              <Volume2 className="w-4 h-4" />
-            ) : (
-              <VolumeX className="w-4 h-4 text-rose-300" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              if (controlsLocked) return;
-              poolAudio.unlock();
-              setShowSpinPopover((v) => !v);
-            }}
-            aria-label="Cue ball spin English"
-            title="Cue Ball Spin (English)"
-            className={`relative w-9 h-9 rounded-full shrink-0 border-2 shadow-lg transition active:scale-95 ${
-              showSpinPopover
-                ? 'border-emerald-400 ring-2 ring-emerald-400/40'
-                : 'border-white/35'
-            } ${controlsLocked ? 'opacity-50' : ''}`}
-            style={{
-              background:
-                'radial-gradient(circle at 33% 30%, #ffffff 0%, #efeee7 55%, #b8b6ad 100%)',
-            }}
-          >
-            <span
-              className="absolute w-2.5 h-2.5 rounded-full -translate-x-1/2 -translate-y-1/2 border border-white shadow-sm"
-              style={{
-                left: `${spinDotLeft}%`,
-                top: `${spinDotTop}%`,
-                backgroundColor: '#dc2626',
-              }}
-            />
-          </button>
-        </div>
-      </header>
-
-      {/* Main Play Arena: Left Power Cue Bar | Center Pool Table | Right Chrome Ball Return */}
-      <main className="flex-1 min-h-0 flex items-stretch relative overflow-hidden">
-        {/* Subtle floating turn / foul banner */}
-        {screen === 'PLAYING' && snapshot.bannerMessage && (
-          <div className="pointer-events-none absolute top-1.5 left-1/2 -translate-x-1/2 z-10 px-3 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold tracking-wide shadow-md backdrop-blur-sm border max-w-[80%] truncate"
-            style={{
-              backgroundColor:
-                snapshot.bannerTone === 'foul'
-                  ? 'rgba(127, 29, 29, 0.85)'
-                  : snapshot.bannerTone === 'good'
-                  ? 'rgba(6, 78, 59, 0.85)'
-                  : 'rgba(15, 23, 42, 0.72)',
-              borderColor:
-                snapshot.bannerTone === 'foul'
-                  ? 'rgba(248, 113, 113, 0.45)'
-                  : snapshot.bannerTone === 'good'
-                  ? 'rgba(52, 211, 153, 0.45)'
-                  : 'rgba(255, 255, 255, 0.14)',
-              color:
-                snapshot.bannerTone === 'foul'
-                  ? '#fecaca'
-                  : snapshot.bannerTone === 'good'
-                  ? '#a7f3d0'
-                  : '#e2e8f0',
-            }}
-          >
-            {snapshot.bannerMessage}
-          </div>
-        )}
-
-        {/* Left Pull-Back Cue Stick Power Meter (matches screenshot #3) */}
-        <aside className="w-11 sm:w-14 shrink-0 flex flex-col items-center justify-center py-4 px-1 bg-gradient-to-r from-[#040a07] to-transparent z-10">
-          <div
-            ref={powerBarRef}
-            onPointerDown={handlePowerPointerDown}
-            onPointerMove={handlePowerPointerMove}
-            onPointerUp={handlePowerPointerUp}
-            onPointerCancel={handlePowerPointerUp}
-            className={`relative w-8 sm:w-10 h-full max-h-[300px] rounded-xl border-2 border-[#b6894b]/75 bg-[#120b07]/90 shadow-[inset_0_4px_12px_rgba(0,0,0,0.8),0_4px_14px_rgba(0,0,0,0.5)] overflow-hidden flex justify-center touch-none cursor-ns-resize transition-opacity ${
-              controlsLocked ? 'opacity-40 pointer-events-none' : 'opacity-100'
-            }`}
-            title="Pull down and release to shoot"
-          >
-            {/* Calibrated side power gradient bar */}
-            <div
-              className="absolute left-0 right-0 top-0 transition-all duration-75"
-              style={{
-                height: `${Math.round(powerUi * 100)}%`,
-                background:
-                  powerUi > 0.72
-                    ? 'linear-gradient(to bottom, #22c55e, #f59e0b, #ef4444)'
-                    : powerUi > 0.35
-                    ? 'linear-gradient(to bottom, #22c55e, #f59e0b)'
-                    : 'linear-gradient(to bottom, #10b981, #22c55e)',
-                opacity: 0.42,
-              }}
-            />
-
-            {/* Measurement notch marks */}
-            <div className="absolute inset-x-1 top-0 bottom-0 flex flex-col justify-between py-2 pointer-events-none opacity-35">
-              {Array.from({ length: 9 }).map((_, i) => (
-                <div key={i} className="w-full h-px bg-amber-100/60" />
-              ))}
-            </div>
-
-            {/* Pullable mini cue stick inside meter */}
-            <div
-              className="absolute left-1/2 -translate-x-1/2 w-2.5 sm:w-3 h-[76%] flex flex-col items-center pointer-events-none"
-              style={{
-                top: `${6 + powerUi * 64}%`,
-              }}
-            >
-              {/* Blue chalk tip */}
-              <div className="w-1.5 h-1.5 bg-sky-400 rounded-t-sm" />
-              {/* Ivory ferrule */}
-              <div className="w-1.5 h-2 bg-amber-50" />
-              {/* Maple shaft */}
-              <div className="w-2 flex-1 bg-gradient-to-r from-[#d4a562] via-[#f6e0b5] to-[#9b6c30] rounded-b-sm shadow-md" />
-              {/* Emerald accent collar */}
-              <div className="w-2.5 h-2 bg-emerald-400" />
-              {/* Walnut grip butt */}
-              <div className="w-2.5 h-12 bg-gradient-to-r from-[#3e1e0d] via-[#6e3a1e] to-[#231006] rounded-b-md" />
-            </div>
-
-            {/* Live power percentage badge when charging */}
-            {isChargingPower && powerUi > 0.04 && (
-              <div className="absolute bottom-1 inset-x-0 text-center text-[9px] font-mono font-black text-white drop-shadow">
-                {Math.round(powerUi * 100)}%
-              </div>
-            )}
-          </div>
-          <span className="mt-1.5 text-[8px] sm:text-[9px] font-bold uppercase tracking-wider text-amber-200/65">
-            {isChargingPower ? 'Release' : 'Pull'}
-          </span>
-        </aside>
-
-        {/* Center Live 3D-Shaded Pool Table Canvas */}
-        <div
-          ref={canvasWrapRef}
-          className="flex-1 min-w-0 relative overflow-hidden"
-        >
-          <canvas
-            ref={canvasRef}
-            onPointerDown={handleCanvasPointerDown}
-            onPointerMove={handleCanvasPointerMove}
-            onPointerUp={handleCanvasPointerUp}
-            onPointerCancel={handleCanvasPointerUp}
-            className="block w-full h-full touch-none cursor-crosshair"
-          />
-        </div>
-
-        {/* Right Vertical Chrome Ball Return Tray (matches all 3 screenshots!) */}
-        <aside className="w-10 sm:w-12 shrink-0 flex flex-col items-center justify-center py-4 px-1 bg-gradient-to-l from-[#040a07] to-transparent z-10">
-          <div className="relative w-8 sm:w-9 h-full max-h-[300px] rounded-xl border-x-2 border-t-2 border-slate-400/55 bg-gradient-to-r from-zinc-900 via-zinc-800/90 to-zinc-950 shadow-[inset_0_0_12px_rgba(0,0,0,0.9),0_4px_12px_rgba(0,0,0,0.5)] flex flex-col-reverse items-center gap-1 py-1.5 overflow-hidden">
-            {/* Inner metallic guide rod line */}
-            <div className="absolute inset-y-2 left-1/2 -translate-x-1/2 w-[3px] bg-white/10 rounded-full pointer-events-none" />
-            {pocketedTrayBalls.slice(-10).map((b) => (
-              <TrayBall key={b.id} ball={b} />
-            ))}
-          </div>
-          <span className="mt-1.5 text-[8px] sm:text-[9px] font-mono font-bold text-slate-300/60">
-            {pocketedTrayBalls.length}/15
-          </span>
-        </aside>
-      </main>
-
-      {/* Modals & Popovers */}
+      {/* Spin Popover */}
       {showSpinPopover && (
         <SpinControlPopover
           spin={spin}
@@ -1120,40 +1534,131 @@ export function App() {
         />
       )}
 
-      {screen === 'TITLE_MENU' && (
-        <TitleMenuModal
-          settings={settings}
-          stats={stats}
-          onUpdateSettings={updateSettings}
-          onStartMatch={startNewMatch}
-        />
-      )}
-
-      {screen === 'PAUSED' && (
+      {/* Pause / Settings Modal (also accessible from Lobby gear button!) */}
+      {(screen === 'PAUSED' || settingsOpenFromLobby) && (
         <PauseSettingsModal
           settings={settings}
+          isInMatch={screen === 'PAUSED'}
           onUpdateSettings={updateSettings}
-          onResume={() => setScreen('PLAYING')}
-          onRestart={startNewMatch}
+          onResume={() => {
+            setSettingsOpenFromLobby(false);
+            if (screen === 'PAUSED') setScreen('PLAYING');
+          }}
+          onRestart={() => startMatch()}
           onMainMenu={() => {
             resetAiState();
             setShowSpinPopover(false);
-            setScreen('TITLE_MENU');
+            setSettingsOpenFromLobby(false);
+            setScreen('HOME_LOBBY');
           }}
         />
       )}
 
+      {/* Game Over Modal */}
       {screen === 'GAME_OVER' && snapshot.gameOver && (
         <GameOverModal
           summary={snapshot.gameOver}
           stats={stats}
-          onPlayAgain={startNewMatch}
+          onPlayAgain={() => startMatch()}
           onMainMenu={() => {
             resetAiState();
             setShowSpinPopover(false);
-            setScreen('TITLE_MENU');
+            setScreen('HOME_LOBBY');
           }}
         />
+      )}
+
+      {/* Lobby Feature Modals */}
+      {activeModal === 'cues' && (
+        <CueCollectionModal
+          stats={stats}
+          initialCueId={cueModalFocusId}
+          onClose={() => setActiveModal('none')}
+          onEquipCue={(cueId) => {
+            commitStats((prev) => ({ ...prev, equippedCueId: cueId }));
+            showToast(`Equipped ${getCueById(cueId).name}!`);
+          }}
+          onBuyCue={handleBuyCue}
+          onUpgradeCue={handleUpgradeCue}
+        />
+      )}
+
+      {activeModal === 'shop' && (
+        <ShopModal
+          stats={stats}
+          settings={settings}
+          onClose={() => setActiveModal('none')}
+          onClaimFreeCoins={() => {
+            commitStats((prev) => ({ ...prev, coins: prev.coins + 2500 }));
+            poolAudio.playPocketDrop();
+            showToast('+2,500 Coins added!');
+          }}
+          onExchangeCashForCoins={(cashCost, coinGain) => {
+            if (stats.cash < cashCost) return;
+            commitStats((prev) => ({
+              ...prev,
+              cash: prev.cash - cashCost,
+              coins: prev.coins + coinGain,
+            }));
+            poolAudio.playWinFanfare();
+            showToast(`Purchased +${formatChips(coinGain)} Coins!`);
+          }}
+          onOpenSurpriseChest={handleOpenSurpriseChest}
+          onSelectTheme={(theme: TableThemeId) => {
+            updateSettings({ tableTheme: theme });
+            showToast(`Applied ${theme.replace('_', ' ')} table felt!`);
+          }}
+        />
+      )}
+
+      {(activeModal === 'missions' ||
+        activeModal === 'rewards' ||
+        activeModal === 'seasons' ||
+        activeModal === 'leaderboard') && (
+        <MissionsRewardsModal
+          tab={activeModal as HubTab}
+          stats={stats}
+          settings={settings}
+          dailyReady={dailyReady}
+          onChangeTab={(t) => setActiveModal(t)}
+          onClose={() => setActiveModal('none')}
+          onClaimMission={handleClaimMission}
+          onClaimDaily={handleClaimDaily}
+          onClaimSeasonTier={handleClaimSeasonTier}
+        />
+      )}
+
+      {(activeModal === 'events' || activeModal === 'minigames') && (
+        <SpecialMinigamesModal
+          mode={activeModal}
+          stats={stats}
+          onClose={() => setActiveModal('none')}
+          onLaunchQuickMatch={(mode, speedOverride) =>
+            startMatch({ mode, tour: null, speedOverride })
+          }
+          onSpinWheelReward={(coins, cash, xp) => {
+            commitStats((prev) =>
+              addXpAndLevelUp(
+                {
+                  ...prev,
+                  coins: prev.coins + coins,
+                  cash: prev.cash + cash,
+                  lastSpinDate: todayStr,
+                },
+                xp
+              )
+            );
+            poolAudio.playWinFanfare();
+            showToast(`Lucky Spin: +${formatChips(coins)} Coins${cash ? ` +${cash} Cash` : ''}!`);
+          }}
+        />
+      )}
+
+      {/* Non-blocking Toast */}
+      {toast && (
+        <div className="pointer-events-none fixed bottom-4 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-xl bg-emerald-950/95 border border-emerald-400/60 text-xs font-extrabold text-emerald-100 shadow-2xl">
+          {toast}
+        </div>
       )}
     </div>
   );

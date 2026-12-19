@@ -1,6 +1,7 @@
 import React from 'react';
-import { Trophy, RotateCcw, Home, Award } from 'lucide-react';
+import { Trophy, RotateCcw, Home, Award, Coins, Star, PackageOpen } from 'lucide-react';
 import { GameOverSummary, PlayerStats } from '../../types/pool';
+import { formatChips } from '../../services/poolStorage';
 
 interface GameOverModalProps {
   summary: GameOverSummary;
@@ -18,42 +19,68 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   const p1Won = summary.winner === 0;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-3">
-      <div className="w-full max-w-[430px] rounded-2xl border border-amber-300/30 bg-[#081510]/96 text-white shadow-[0_24px_70px_rgba(0,0,0,0.85)] p-5 text-center">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3">
+      <div className="w-full max-w-[450px] rounded-2xl border border-amber-300/35 bg-[#101628]/98 text-white shadow-[0_24px_70px_rgba(0,0,0,0.85)] p-5 text-center">
         <div
-          className={`w-14 h-14 mx-auto mb-2.5 rounded-2xl flex items-center justify-center shadow-lg ${
+          className={`w-14 h-14 mx-auto mb-2 rounded-2xl flex items-center justify-center shadow-lg ${
             p1Won
               ? 'bg-gradient-to-br from-amber-300 to-amber-500 text-[#1b1202]'
-              : 'bg-gradient-to-br from-emerald-500/30 to-slate-700 text-white border border-white/20'
+              : 'bg-gradient-to-br from-rose-500/30 to-slate-800 text-white border border-white/20'
           }`}
         >
           {p1Won ? <Trophy className="w-8 h-8" /> : <Award className="w-8 h-8" />}
         </div>
 
         <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-amber-300">
-          Rack Complete
+          {summary.ringEarnedName ? `NEW RING: ${summary.ringEarnedName}!` : 'Match Complete'}
         </div>
-        <h2 className="font-['Outfit'] text-2xl font-extrabold mt-0.5">
+        <h2 className="font-['Outfit'] text-2xl font-black mt-0.5">
           {summary.winnerName} Wins!
         </h2>
-        <p className="text-xs text-white/65 mt-1 mb-4">{summary.reason}</p>
+        <p className="text-xs text-white/65 mt-0.5 mb-3">{summary.reason}</p>
+
+        {/* Reward Badges */}
+        <div className="flex flex-wrap items-center justify-center gap-2 mb-3.5">
+          <span
+            className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-mono font-black border ${
+              summary.coinsDelta >= 0
+                ? 'bg-amber-400/20 border-amber-300/50 text-amber-200'
+                : 'bg-rose-500/20 border-rose-400/40 text-rose-200'
+            }`}
+          >
+            <Coins className="w-3.5 h-3.5" />
+            {summary.coinsDelta >= 0 ? `+${formatChips(summary.coinsDelta)}` : formatChips(summary.coinsDelta)}
+          </span>
+          <span className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-mono font-black border bg-sky-500/20 border-sky-400/40 text-sky-200">
+            <Trophy className="w-3.5 h-3.5" />
+            {summary.trophiesDelta >= 0 ? `+${summary.trophiesDelta}` : summary.trophiesDelta}
+          </span>
+          <span className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-mono font-black border bg-emerald-500/20 border-emerald-400/40 text-emerald-200">
+            <Star className="w-3.5 h-3.5" />+{summary.xpEarned} XP
+          </span>
+          {summary.chestEarned && (
+            <span className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-black border bg-purple-500/25 border-purple-300/50 text-purple-200">
+              <PackageOpen className="w-3.5 h-3.5" /> +1 Chest!
+            </span>
+          )}
+        </div>
 
         <div className="grid grid-cols-4 gap-2 mb-4">
-          <div className="rounded-xl bg-white/[0.05] border border-white/10 py-2 px-1">
+          <div className="rounded-xl bg-white/[0.05] border border-white/10 py-1.5 px-1">
             <div className="text-sm font-mono font-bold text-white">{summary.shotsTaken}</div>
             <div className="text-[9px] uppercase text-white/50">Shots</div>
           </div>
-          <div className="rounded-xl bg-white/[0.05] border border-white/10 py-2 px-1">
+          <div className="rounded-xl bg-white/[0.05] border border-white/10 py-1.5 px-1">
             <div className="text-sm font-mono font-bold text-rose-300">{summary.foulsCommitted}</div>
             <div className="text-[9px] uppercase text-white/50">Fouls</div>
           </div>
-          <div className="rounded-xl bg-white/[0.05] border border-white/10 py-2 px-1">
+          <div className="rounded-xl bg-white/[0.05] border border-white/10 py-1.5 px-1">
             <div className="text-sm font-mono font-bold text-emerald-300">
               {summary.ballsPocketedByP1}
             </div>
             <div className="text-[9px] uppercase text-white/50">P1 Pot</div>
           </div>
-          <div className="rounded-xl bg-white/[0.05] border border-white/10 py-2 px-1">
+          <div className="rounded-xl bg-white/[0.05] border border-white/10 py-1.5 px-1">
             <div className="text-sm font-mono font-bold text-sky-300">
               {summary.ballsPocketedByP2}
             </div>
@@ -61,29 +88,28 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
           </div>
         </div>
 
-        <div className="text-[11px] text-white/55 mb-4">
-          Career record:{' '}
-          <span className="font-bold text-emerald-300">{stats.wins} Wins</span> ·{' '}
-          <span>{stats.matchesPlayed} Played</span> · Best Streak{' '}
-          <span className="font-bold text-amber-300">{stats.bestStreak}</span>
+        <div className="text-[11px] text-white/55 mb-3.5">
+          Career: <span className="font-bold text-emerald-300">{stats.wins}W</span> /{' '}
+          <span>{stats.losses}L</span> · Streak{' '}
+          <span className="font-bold text-amber-300">{stats.currentStreak}</span>
         </div>
 
         <div className="grid grid-cols-2 gap-2.5">
           <button
             type="button"
             onClick={onPlayAgain}
-            className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl font-bold text-sm text-[#04140d] bg-gradient-to-r from-emerald-400 to-green-300 hover:brightness-110 active:scale-95 transition shadow-[0_0_18px_rgba(34,197,94,0.3)]"
+            className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl font-black text-sm text-[#04140d] bg-gradient-to-r from-emerald-400 to-green-300 hover:brightness-110 active:scale-95 transition"
           >
             <RotateCcw className="w-4 h-4" />
-            Play Again
+            Rematch
           </button>
           <button
             type="button"
             onClick={onMainMenu}
-            className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl font-bold text-sm bg-white/10 hover:bg-white/15 border border-white/15 active:scale-95 transition"
+            className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl font-black text-sm bg-white/10 hover:bg-white/15 border border-white/15 active:scale-95 transition"
           >
             <Home className="w-4 h-4" />
-            Main Menu
+            Home Lobby
           </button>
         </div>
       </div>
