@@ -5,7 +5,6 @@ import {
   PiggyBank,
   ShoppingBag,
   Gamepad2,
-  Star,
   Lock,
   PackageOpen,
   Flame,
@@ -15,6 +14,8 @@ import {
 } from 'lucide-react';
 import { ChestSlot, GameSettings, LobbyModal, PlayerStats } from '../../types/pool';
 import { BALL_SPEED_CONFIGS } from '../../game/poolConstants';
+import { POOL_PASS_MAX_XP } from '../../game/tourCatalog';
+import { getStickerById } from '../../game/stickerCatalog';
 import { LobbyTopBar } from './LobbyTopBar';
 
 interface HomeLobbyScreenProps {
@@ -145,16 +146,18 @@ export const HomeLobbyScreen: React.FC<HomeLobbyScreenProps> = ({
           >
             <Crown className="w-4 h-4 shrink-0" />
             <div className="flex flex-col items-start leading-none">
-              <span className="text-[9px] sm:text-[10px] font-black uppercase">Pool Pass</span>
+              <span className="text-[9px] sm:text-[10px] font-black uppercase">
+                {stats.poolPassPremium ? 'VIP Pass' : 'Pool Pass'}
+              </span>
               <span className="text-[8px] font-bold opacity-85 mt-0.5">
-                {stats.seasonXp}/1000 XP
+                {stats.seasonXp}/{POOL_PASS_MAX_XP} XP
               </span>
             </div>
           </button>
         </div>
 
-        {/* Center Hero Colorful Mode Cards (mirrors Screenshot 1!) */}
-        <div className="grid grid-cols-5 gap-2 sm:gap-3 max-w-[920px] w-full mx-auto my-auto py-1.5">
+        {/* Center Hero Colorful Mode Cards (1v1, 1M/5M/10M Tables, Table & Stickers, Shop, Minigames) */}
+        <div className="grid grid-cols-5 gap-2 sm:gap-3 max-w-[960px] w-full mx-auto my-auto py-1.5">
           {/* Play 1 on 1 */}
           <button
             type="button"
@@ -170,25 +173,42 @@ export const HomeLobbyScreen: React.FC<HomeLobbyScreenProps> = ({
             </span>
           </button>
 
-          {/* Season Events */}
+          {/* 1M / 5M / 10M Tables */}
           <button
             type="button"
-            onClick={() => onOpenModal('events')}
-            className="relative h-24 sm:h-32 rounded-2xl border-2 border-amber-300/90 bg-gradient-to-b from-[#0ea5e9] via-[#1d4ed8] to-[#1e1b4b] shadow-[0_10px_24px_rgba(29,78,216,0.45)] flex flex-col items-center justify-center p-2 hover:brightness-110 active:scale-[0.97] transition overflow-hidden"
+            onClick={onOpenMatchLobby}
+            className="relative h-24 sm:h-32 rounded-2xl border-2 border-amber-300/90 bg-gradient-to-b from-[#f59e0b] via-[#b45309] to-[#451a03] shadow-[0_10px_24px_rgba(217,119,6,0.45)] flex flex-col items-center justify-center p-2 hover:brightness-110 active:scale-[0.97] transition overflow-hidden"
           >
-            <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-amber-400 text-[#2b1702] text-[7px] sm:text-[8px] font-black uppercase">
-              Event
+            <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-emerald-400 text-[#03140b] text-[7px] sm:text-[8px] font-black uppercase">
+              New
             </span>
-            <Flame className="w-6 h-6 sm:w-8 sm:h-8 text-amber-300 drop-shadow mb-1" />
+            <Flame className="w-6 h-6 sm:w-8 sm:h-8 text-yellow-200 drop-shadow mb-1" />
             <span className="font-['Outfit'] text-[11px] sm:text-sm font-black leading-tight text-center text-white drop-shadow">
-              Speed Arena
+              1M · 5M · 10M
             </span>
             <span className="text-[8px] sm:text-[10px] font-bold text-amber-200 mt-0.5">
-              Ultra Fast
+              High Stakes
             </span>
           </button>
 
-          {/* Seasons Shop */}
+          {/* Table Collection & Stickers (Chicken Sticker!) */}
+          <button
+            type="button"
+            onClick={() => onOpenModal('tables')}
+            className="relative h-24 sm:h-32 rounded-2xl border-2 border-yellow-200/80 bg-gradient-to-b from-[#0ea5e9] via-[#1d4ed8] to-[#1e1b4b] shadow-[0_10px_24px_rgba(29,78,216,0.45)] flex flex-col items-center justify-center p-2 hover:brightness-110 active:scale-[0.97] transition overflow-hidden"
+          >
+            <span className="text-2xl sm:text-3xl leading-none mb-1 drop-shadow">
+              {getStickerById(stats.selectedStickerId).emoji}
+            </span>
+            <span className="font-['Outfit'] text-[11px] sm:text-sm font-black leading-tight text-center text-white drop-shadow">
+              Tables & Stickers
+            </span>
+            <span className="text-[8px] sm:text-[10px] font-bold text-amber-200 mt-0.5">
+              {stats.unlockedStickerIds.length} Decals
+            </span>
+          </button>
+
+          {/* Legendary Cues & Shop */}
           <button
             type="button"
             onClick={() => onOpenModal('shop')}
@@ -196,32 +216,14 @@ export const HomeLobbyScreen: React.FC<HomeLobbyScreenProps> = ({
           >
             <ShoppingBag className="w-6 h-6 sm:w-8 sm:h-8 text-amber-300 drop-shadow mb-1" />
             <span className="font-['Outfit'] text-[11px] sm:text-sm font-black leading-tight text-center text-white drop-shadow">
-              Pro Shop
+              Shop & Cues
             </span>
             <span className="text-[8px] sm:text-[10px] font-bold text-sky-100 mt-0.5">
               Coins & Felt
             </span>
           </button>
 
-          {/* Play Special */}
-          <button
-            type="button"
-            onClick={() => onOpenModal('events')}
-            className="relative h-24 sm:h-32 rounded-2xl border-2 border-blue-300/80 bg-gradient-to-b from-[#2563eb] via-[#1d4ed8] to-[#0f172a] shadow-[0_10px_24px_rgba(30,64,175,0.45)] flex flex-col items-center justify-center p-2 hover:brightness-110 active:scale-[0.97] transition overflow-hidden"
-          >
-            <Star className="w-6 h-6 sm:w-8 sm:h-8 text-sky-200 drop-shadow mb-1" />
-            <span className="font-['Outfit'] text-xs sm:text-base font-black leading-tight text-white drop-shadow">
-              Play
-            </span>
-            <span className="font-['Outfit'] text-[10px] sm:text-sm font-extrabold text-blue-100 leading-none">
-              Special
-            </span>
-            <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-emerald-400 text-[#03140b] text-[8px] font-black flex items-center justify-center">
-              3
-            </span>
-          </button>
-
-          {/* Play Minigames / Practice */}
+          {/* Minigames / Practice / Leaderboards */}
           <button
             type="button"
             onClick={() => onOpenModal('minigames')}
@@ -229,13 +231,10 @@ export const HomeLobbyScreen: React.FC<HomeLobbyScreenProps> = ({
           >
             <Gamepad2 className="w-6 h-6 sm:w-8 sm:h-8 text-white drop-shadow mb-1" />
             <span className="font-['Outfit'] text-xs sm:text-base font-black leading-tight text-white drop-shadow">
-              Play
+              Lucky Spin
             </span>
             <span className="font-['Outfit'] text-[10px] sm:text-sm font-extrabold text-teal-100 leading-none">
-              Minigames
-            </span>
-            <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-emerald-300 text-[#03140b] text-[8px] font-black flex items-center justify-center">
-              2
+              & Practice
             </span>
           </button>
         </div>

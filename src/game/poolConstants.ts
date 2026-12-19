@@ -8,8 +8,8 @@ export const BALL_R = 17;
 export const HEAD_STRING_X = 250;
 export const FOOT_SPOT_X = 740;
 export const FOOT_SPOT_Y = 250;
-export const MAX_SHOT_SPEED = 1380; // crisp, slightly livelier tournament shot force
-export const MIN_SHOT_SPEED = 105;
+export const MAX_SHOT_SPEED = 1480; // brisk, smooth tournament shot force
+export const MIN_SHOT_SPEED = 110;
 
 export interface BallSpeedConfig {
   id: BallSpeedMode;
@@ -25,38 +25,38 @@ export const BALL_SPEED_CONFIGS: Record<BallSpeedMode, BallSpeedConfig> = {
   slow: {
     id: 'slow',
     label: 'Slow',
-    shortLabel: '0.85×',
-    speedMult: 0.86,
-    dragPerFrame: 0.9885,
+    shortLabel: '0.92×',
+    speedMult: 0.92,
+    dragPerFrame: 0.9888,
     stopSpeed: 5.5,
-    railRestitution: 0.80,
+    railRestitution: 0.81,
   },
   normal: {
     id: 'normal',
     label: 'Normal',
-    shortLabel: '1.12×',
-    speedMult: 1.12,
-    dragPerFrame: 0.9870,
-    stopSpeed: 6.0,
-    railRestitution: 0.82,
+    shortLabel: '1.22×',
+    speedMult: 1.22,
+    dragPerFrame: 0.9874,
+    stopSpeed: 6.2,
+    railRestitution: 0.83,
   },
   fast: {
     id: 'fast',
     label: 'Fast',
-    shortLabel: '1.38×',
-    speedMult: 1.38,
-    dragPerFrame: 0.9885,
-    stopSpeed: 6.8,
-    railRestitution: 0.84,
+    shortLabel: '1.50×',
+    speedMult: 1.50,
+    dragPerFrame: 0.9888,
+    stopSpeed: 7.0,
+    railRestitution: 0.85,
   },
   ultra_fast: {
     id: 'ultra_fast',
     label: 'Fast+',
-    shortLabel: '1.60×',
-    speedMult: 1.60,
-    dragPerFrame: 0.9895,
-    stopSpeed: 7.5,
-    railRestitution: 0.85,
+    shortLabel: '1.72×',
+    speedMult: 1.72,
+    dragPerFrame: 0.9896,
+    stopSpeed: 7.8,
+    railRestitution: 0.86,
   },
 };
 

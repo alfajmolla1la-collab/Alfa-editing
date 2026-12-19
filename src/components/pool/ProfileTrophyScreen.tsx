@@ -10,6 +10,11 @@ import {
   Settings,
   Star,
   Gift,
+  Download,
+  Upload,
+  CloudOff,
+  History,
+  Crown,
 } from 'lucide-react';
 import { GameSettings, PlayerStats } from '../../types/pool';
 import {
@@ -19,7 +24,7 @@ import {
   xpRequiredForLevel,
 } from '../../game/tourCatalog';
 import { computeGlobalCollectionPower, CUE_CATALOG, getCueById } from '../../game/cueCatalog';
-import { formatChips } from '../../services/poolStorage';
+import { exportProgressJson, formatChips, parseImportedProgress } from '../../services/poolStorage';
 
 interface ProfileTrophyScreenProps {
   stats: PlayerStats;
@@ -30,6 +35,7 @@ interface ProfileTrophyScreenProps {
   onUpdateName: (name: string) => void;
   onSelectAvatar: (avatarId: string) => void;
   onClaimMilestone: (trophiesRequired: number) => void;
+  onImportProgress?: (stats: PlayerStats, settings?: Partial<GameSettings>) => void;
 }
 
 export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
@@ -41,10 +47,12 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
   onUpdateName,
   onSelectAvatar,
   onClaimMilestone,
+  onImportProgress,
 }) => {
   const [tab, setTab] = useState<'profile' | 'trophy_road'>('profile');
   const [copiedUid, setCopiedUid] = useState(false);
   const [pickingAvatar, setPickingAvatar] = useState(false);
+  const [backupNotice, setBackupNotice] = useState<string | null>(null);
 
   const avatar = AVATAR_OPTIONS.find((a) => a.id === stats.avatarId) ?? AVATAR_OPTIONS[0];
   const xpReq = xpRequiredForLevel(stats.level);
@@ -56,6 +64,41 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
       : '0.0';
   const gcp = computeGlobalCollectionPower(stats.cueLevels);
   const ownedCues = Object.keys(stats.cueLevels).map((id) => getCueById(id));
+  const totalLegendary = CUE_CATALOG.filter((c) => c.tier === 'legendary').length;
+  const ownedLegendary = ownedCues.filter((c) => c.tier === 'legendary').length;
+
+  const handleExportBackup = () => {
+    try {
+      const json = exportProgressJson(stats, settings);
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `alfaj-pool-backup-${stats.uid}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setBackupNotice('Backup downloaded successfully.');
+    } catch {
+      setBackupNotice('Could not export backup.');
+    }
+  };
+
+  const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !onImportProgress) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const parsed = parseImportedProgress(String(reader.result || ''));
+      if (parsed) {
+        onImportProgress(parsed.stats, parsed.settings);
+        setBackupNotice('Progress restored from backup file.');
+      } else {
+        setBackupNotice('Invalid backup file format.');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
 
   const handleCopyUid = () => {
     try {
@@ -242,42 +285,145 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
                 </div>
               </div>
 
-              {/* Stage Stats Panel matching Screenshot 2 */}
-              <div className="rounded-xl bg-[#272746] border border-white/10 p-3 grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
-                <div>
-                  <div className="text-[10px] text-white/55">Total Matches</div>
+              {/* Complete Profile & Total Winnings Stats Panel */}
+              <div className="rounded-xl bg-[#272746] border border-white/10 p-3 grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                <div className="rounded-lg bg-amber-500/15 border border-amber-400/35 p-2">
+                  <div className="text-[9px] uppercase font-bold text-amber-200/80">Total Winnings</div>
+                  <div className="font-mono font-black text-base text-amber-300">
+                    {formatChips(stats.winChips)}
+                  </div>
+                  <div className="text-[8px] text-white/50 truncate">{stats.winChips.toLocaleString()} coins won</div>
+                </div>
+                <div className="rounded-lg bg-emerald-500/12 border border-emerald-400/30 p-2">
+                  <div className="text-[9px] uppercase font-bold text-emerald-200/80">Current Coins</div>
+                  <div className="font-mono font-black text-base text-emerald-300">
+                    {formatChips(stats.coins)}
+                  </div>
+                  <div className="text-[8px] text-white/50 truncate">Separate balance</div>
+                </div>
+                <div className="rounded-lg bg-white/[0.04] border border-white/10 p-2">
+                  <div className="text-[9px] uppercase font-bold text-white/55">Total Matches</div>
                   <div className="font-mono font-black text-base text-white">
                     {stats.matchesPlayed}
                   </div>
+                  <div className="text-[8px] text-white/50">W {stats.wins} / L {stats.losses}</div>
                 </div>
-                <div>
-                  <div className="text-[10px] text-white/55">Win Rate</div>
-                  <div className="font-mono font-black text-base text-emerald-300">{winRate}%</div>
+                <div className="rounded-lg bg-white/[0.04] border border-white/10 p-2">
+                  <div className="text-[9px] uppercase font-bold text-white/55">Win Rate</div>
+                  <div className="font-mono font-black text-base text-sky-300">{winRate}%</div>
+                  <div className="text-[8px] text-white/50">Best Streak: {stats.bestStreak}</div>
                 </div>
-                <div>
-                  <div className="text-[10px] text-white/55">Win Streak</div>
-                  <div className="font-mono font-black text-base text-amber-300">
-                    {stats.currentStreak} (Best {stats.bestStreak})
+              </div>
+
+              {/* Account Sync Status + Local Device Backup/Restore */}
+              <div className="rounded-xl bg-[#181a33] border border-white/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="flex items-start gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-slate-800 border border-white/15 flex items-center justify-center shrink-0">
+                    <CloudOff className="w-4 h-4 text-slate-300" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-extrabold">Google Account & Cloud Sync</div>
+                    <div className="text-[10px] text-white/60 leading-snug max-w-[380px]">
+                      Saving locally on this device. Google Sign-In cloud sync requires Firebase setup, which is currently disabled — use Backup/Restore below to transfer progress anytime.
+                    </div>
                   </div>
                 </div>
-                <div>
-                  <div className="text-[10px] text-white/55">Win Chips</div>
-                  <div className="font-mono font-black text-sm text-amber-200">
-                    {stats.winChips.toLocaleString()}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleExportBackup}
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-[10px] font-black text-sky-200 active:scale-95 transition"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Backup
+                  </button>
+                  {onImportProgress && (
+                    <label className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-[10px] font-black text-emerald-200 cursor-pointer active:scale-95 transition">
+                      <Upload className="w-3.5 h-3.5" />
+                      Restore
+                      <input type="file" accept=".json,application/json" onChange={handleImportFile} className="hidden" />
+                    </label>
+                  )}
+                </div>
+              </div>
+              {backupNotice && (
+                <div className="text-[10px] font-bold text-emerald-300 px-1">{backupNotice}</div>
+              )}
+
+              {/* Legendary Cue Collection Spotlight */}
+              <div className="rounded-xl bg-gradient-to-r from-fuchsia-950/75 to-indigo-950/75 border border-fuchsia-400/35 p-2.5 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <Crown className="w-5 h-5 text-amber-300 shrink-0" />
+                  <div>
+                    <div className="text-xs font-extrabold text-amber-200">
+                      Legendary Cue Collection: {ownedLegendary}/{totalLegendary}
+                    </div>
+                    <div className="text-[10px] text-white/65">
+                      Unlock animated Legendary cues via Pool Pass & Cue Shop
+                    </div>
                   </div>
                 </div>
-                <div>
-                  <div className="text-[10px] text-white/55">Owned Chips</div>
-                  <div className="font-mono font-black text-sm text-yellow-300">
-                    {stats.coins.toLocaleString()}
-                  </div>
+                <button
+                  type="button"
+                  onClick={onOpenCues}
+                  className="px-2.5 py-1 rounded-lg bg-amber-400 text-[#1e1202] text-[10px] font-black shrink-0"
+                >
+                  View
+                </button>
+              </div>
+
+              {/* Match History */}
+              <div className="rounded-xl bg-[#272746] border border-white/10 p-3">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-extrabold flex items-center gap-1.5">
+                    <History className="w-3.5 h-3.5 text-sky-300" />
+                    Recent Match History
+                  </span>
+                  <span className="text-[10px] font-mono text-white/55">
+                    {stats.matchHistory.length} recorded
+                  </span>
                 </div>
-                <div>
-                  <div className="text-[10px] text-white/55">Balls Potted</div>
-                  <div className="font-mono font-black text-sm text-sky-300">
-                    {stats.ballsPocketed}
+                {stats.matchHistory.length === 0 ? (
+                  <div className="text-[10px] text-white/50 py-2 text-center">
+                    No completed matches yet. Play a 1M, 5M, or 10M table to record winnings & history!
                   </div>
-                </div>
+                ) : (
+                  <div className="flex flex-col gap-1.5 max-h-[150px] overflow-y-auto pr-1">
+                    {stats.matchHistory.slice(0, 12).map((h) => (
+                      <div
+                        key={h.matchId}
+                        className="rounded-lg bg-black/30 border border-white/10 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[10px]"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-extrabold truncate">
+                            {h.tableName} vs {h.opponentName}
+                          </div>
+                          <div className="text-[9px] text-white/55">
+                            {new Date(h.timestamp).toLocaleDateString()} · Entry {formatChips(h.entryFee)} · Potted {h.ballsPocketed}
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <span
+                            className={`px-1.5 py-0.5 rounded font-black text-[9px] uppercase ${
+                              h.result === 'win'
+                                ? 'bg-emerald-500/25 text-emerald-300'
+                                : 'bg-rose-500/25 text-rose-300'
+                            }`}
+                          >
+                            {h.result}
+                          </span>
+                          <div
+                            className={`font-mono font-black text-[10px] mt-0.5 ${
+                              h.coinsDelta >= 0 ? 'text-amber-300' : 'text-rose-300'
+                            }`}
+                          >
+                            {h.coinsDelta >= 0 ? `+${formatChips(h.coinsDelta)}` : formatChips(h.coinsDelta)}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* Championship Ring Collection */}

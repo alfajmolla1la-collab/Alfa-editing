@@ -20,6 +20,67 @@ export const AVATAR_OPTIONS: AvatarOption[] = [
 
 export const TOUR_ARENAS: TourArena[] = [
   {
+    id: 'table-1m',
+    name: '1M TABLE',
+    subtitle: 'Pro Emerald High-Stakes',
+    entryFee: 1_000_000,
+    prize: 2_000_000,
+    trophyTarget: 120,
+    trophyWin: 25,
+    trophyLoss: 10,
+    aiDifficulty: 'easy',
+    theme: 'emerald',
+    ruleLabel: '1M Entry · Classic 8-Ball',
+    cardFrom: '#15803D',
+    cardTo: '#064E3B',
+    accentColor: '#4ADE80',
+    ringName: '1M Emerald Ring',
+    ringColor: '#4ADE80',
+    ringGem: '#FDE047',
+    ringBadge: '1M',
+  },
+  {
+    id: 'table-5m',
+    name: '5M TABLE',
+    subtitle: 'Championship Pro Blue',
+    entryFee: 5_000_000,
+    prize: 10_000_000,
+    trophyTarget: 260,
+    trophyWin: 40,
+    trophyLoss: 15,
+    aiDifficulty: 'medium',
+    theme: 'tour_blue',
+    ruleLabel: '5M Entry · Pro Blue Felt',
+    cardFrom: '#0284C7',
+    cardTo: '#172554',
+    accentColor: '#38BDF8',
+    ringName: '5M Sapphire Ring',
+    ringColor: '#38BDF8',
+    ringGem: '#C084FC',
+    ringBadge: '5M',
+  },
+  {
+    id: 'table-10m',
+    name: '10M TABLE',
+    subtitle: 'Royal Legend VIP Arena',
+    entryFee: 10_000_000,
+    prize: 20_000_000,
+    trophyTarget: 500,
+    trophyWin: 65,
+    trophyLoss: 25,
+    aiDifficulty: 'hard',
+    theme: 'obsidian',
+    ruleLabel: '10M Entry · Legend Rules',
+    cardFrom: '#B45309',
+    cardTo: '#1E1B4B',
+    accentColor: '#FACC15',
+    ringName: '10M Legend Ring',
+    ringColor: '#FACC15',
+    ringGem: '#F43F5E',
+    ringBadge: '10M',
+    featuredCueId: 'cue-royal-reign',
+  },
+  {
     id: 'london',
     name: 'LONDON PUB',
     subtitle: 'Beginner Championship',
@@ -178,10 +239,11 @@ export function createStarterMissions(): DailyMission[] {
       title: 'Pot 5 balls in any match',
       target: 5,
       progress: 0,
-      rewardCoins: 4000,
+      rewardCoins: 150000,
       rewardCash: 3,
       rewardXp: 120,
       claimed: false,
+      period: 'daily',
       metric: 'pocket_balls',
     },
     {
@@ -189,10 +251,11 @@ export function createStarterMissions(): DailyMission[] {
       title: 'Complete 2 matches',
       target: 2,
       progress: 0,
-      rewardCoins: 6000,
-      rewardCash: 4,
+      rewardCoins: 250000,
+      rewardCash: 5,
       rewardXp: 180,
       claimed: false,
+      period: 'daily',
       metric: 'play_matches',
     },
     {
@@ -200,10 +263,11 @@ export function createStarterMissions(): DailyMission[] {
       title: 'Win 1 match vs AI',
       target: 1,
       progress: 0,
-      rewardCoins: 8500,
+      rewardCoins: 350000,
       rewardCash: 6,
       rewardXp: 240,
       claimed: false,
+      period: 'daily',
       metric: 'win_matches',
     },
     {
@@ -211,10 +275,11 @@ export function createStarterMissions(): DailyMission[] {
       title: 'Use Cue Spin English 3 times',
       target: 3,
       progress: 0,
-      rewardCoins: 3500,
+      rewardCoins: 120000,
       rewardCash: 2,
       rewardXp: 100,
       claimed: false,
+      period: 'daily',
       metric: 'use_spin',
     },
     {
@@ -222,10 +287,11 @@ export function createStarterMissions(): DailyMission[] {
       title: 'Take 3 strong shots (80%+ power)',
       target: 3,
       progress: 0,
-      rewardCoins: 5000,
+      rewardCoins: 180000,
       rewardCash: 3,
       rewardXp: 150,
       claimed: false,
+      period: 'daily',
       metric: 'power_shots',
     },
     {
@@ -233,11 +299,49 @@ export function createStarterMissions(): DailyMission[] {
       title: 'Pot 5 balls in Practice Mode',
       target: 5,
       progress: 0,
-      rewardCoins: 3000,
+      rewardCoins: 100000,
       rewardCash: 2,
       rewardXp: 90,
       claimed: false,
+      period: 'daily',
       metric: 'practice_shots',
+    },
+    // Weekly High-Value Pool Pass Missions
+    {
+      id: 'w-pocket-25',
+      title: 'Weekly: Pot 25 balls across matches',
+      target: 25,
+      progress: 0,
+      rewardCoins: 1000000,
+      rewardCash: 12,
+      rewardXp: 350,
+      claimed: false,
+      period: 'weekly',
+      metric: 'pocket_balls',
+    },
+    {
+      id: 'w-win-5',
+      title: 'Weekly: Win 5 matches',
+      target: 5,
+      progress: 0,
+      rewardCoins: 2500000,
+      rewardCash: 20,
+      rewardXp: 500,
+      claimed: false,
+      period: 'weekly',
+      metric: 'win_matches',
+    },
+    {
+      id: 'w-power-12',
+      title: 'Weekly: Fire 12 strong break/power shots',
+      target: 12,
+      progress: 0,
+      rewardCoins: 1200000,
+      rewardCash: 10,
+      rewardXp: 300,
+      claimed: false,
+      period: 'weekly',
+      metric: 'power_shots',
     },
   ];
 }
@@ -282,12 +386,34 @@ export function buildLeaderboard(playerName: string, level: number, trophies: nu
   return all.map((entry, idx) => ({ ...entry, rank: idx + 1 }));
 }
 
-export const SEASON_PASS_TIERS = [
-  { tier: 1, xpNeeded: 100, coins: 4000, cash: 2 },
-  { tier: 2, xpNeeded: 250, coins: 8000, cash: 4 },
-  { tier: 3, xpNeeded: 450, coins: 15000, cash: 6 },
-  { tier: 4, xpNeeded: 700, coins: 25000, cash: 10 },
-  { tier: 5, xpNeeded: 1000, coins: 50000, cash: 18 },
+export interface PoolPassTierDef {
+  tier: number;
+  xpNeeded: number;
+  coins: number;
+  cash: number;
+  freeCueId?: string;
+  freeStickerId?: string;
+  premiumCoins: number;
+  premiumCash: number;
+  premiumCueId?: string;
+  premiumStickerId?: string;
+  label: string;
+}
+
+export const POOL_PASS_PREMIUM_COST_CASH = 35;
+export const POOL_PASS_MAX_XP = 1500;
+
+export const SEASON_PASS_TIERS: PoolPassTierDef[] = [
+  { tier: 1, xpNeeded: 60, coins: 200_000, cash: 2, premiumCoins: 750_000, premiumCash: 6, freeStickerId: 'chicken', label: 'Starter Kickoff' },
+  { tier: 2, xpNeeded: 160, coins: 350_000, cash: 3, premiumCoins: 1_000_000, premiumCash: 8, premiumStickerId: 'crown', label: 'Crown Crest' },
+  { tier: 3, xpNeeded: 280, coins: 500_000, cash: 4, premiumCoins: 1_500_000, premiumCash: 10, premiumCueId: 'cue-048', label: 'Rare Cue Tier' },
+  { tier: 4, xpNeeded: 420, coins: 750_000, cash: 5, premiumCoins: 2_000_000, premiumCash: 12, freeStickerId: 'clover', label: 'Lucky Charm' },
+  { tier: 5, xpNeeded: 580, coins: 1_000_000, cash: 6, premiumCoins: 2_500_000, premiumCash: 15, premiumCueId: 'cue-072', label: 'Epic Power Cue' },
+  { tier: 6, xpNeeded: 760, coins: 1_250_000, cash: 8, premiumCoins: 3_000_000, premiumCash: 18, premiumStickerId: 'lightning', label: 'High Roller' },
+  { tier: 7, xpNeeded: 940, coins: 1_500_000, cash: 10, premiumCoins: 4_000_000, premiumCash: 22, freeCueId: 'cue-052', label: 'Rare Bonus Cue' },
+  { tier: 8, xpNeeded: 1120, coins: 2_000_000, cash: 12, premiumCoins: 5_000_000, premiumCash: 26, premiumStickerId: 'dragon', label: 'Dragon Seal' },
+  { tier: 9, xpNeeded: 1320, coins: 3_000_000, cash: 15, premiumCoins: 7_500_000, premiumCash: 35, premiumCueId: 'cue-094', label: 'Legendary Cue' },
+  { tier: 10, xpNeeded: 1500, coins: 5_000_000, cash: 25, premiumCoins: 12_000_000, premiumCash: 50, premiumCueId: 'cue-royal-reign', premiumStickerId: 'star', label: 'Grand Mythic Finale' },
 ];
 
 export const LUCKY_WHEEL_SLICES = [

@@ -9,6 +9,7 @@ import {
   GameMode,
   GameSettings,
   LobbyModal,
+  MatchHistoryRecord,
   MatchSnapshot,
   PlayerStats,
   ShotRecord,
@@ -49,11 +50,14 @@ import {
 } from './game/cueCatalog';
 import {
   DAILY_REWARDS_TABLE,
+  POOL_PASS_MAX_XP,
+  POOL_PASS_PREMIUM_COST_CASH,
   SEASON_PASS_TIERS,
   TOUR_ARENAS,
   TROPHY_MILESTONES,
   xpRequiredForLevel,
 } from './game/tourCatalog';
+import { TableStickerDef } from './game/stickerCatalog';
 import {
   formatChips,
   loadPoolSettings,
@@ -72,6 +76,7 @@ import { CueCollectionModal } from './components/pool/CueCollectionModal';
 import { ShopModal } from './components/pool/ShopModal';
 import { HubTab, MissionsRewardsModal } from './components/pool/MissionsRewardsModal';
 import { SpecialMinigamesModal } from './components/pool/SpecialMinigamesModal';
+import { TableCollectionModal } from './components/pool/TableCollectionModal';
 
 function makeInitials(name: string, fallback: string): string {
   const clean = name.trim();
@@ -150,6 +155,7 @@ function createFreshMatch(
     entryFee: tour?.entryFee ?? 0,
     prizeCoins: tour?.prize ?? (isAiMode ? 2000 : 0),
     tourId: tour?.id ?? null,
+    matchId: `m-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     speedOverride: opts?.speedOverride,
   };
 }
@@ -252,6 +258,7 @@ export function App() {
   const [powerUi, setPowerUi] = useState(0);
   const [isChargingPower, setIsChargingPower] = useState(false);
   const [ballsMovingUi, setBallsMovingUi] = useState(false);
+  const [matchmakingArena, setMatchmakingArena] = useState<TourArena | null>(null);
   const [isPortraitMobile, setIsPortraitMobile] = useState(() =>
     typeof window !== 'undefined' ? window.innerHeight > window.innerWidth && window.innerWidth < 768 : false
   );
@@ -470,6 +477,11 @@ export function App() {
     [commitStats, resetAiState]
   );
 
+  const matchmakingTimerRef = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (matchmakingTimerRef.current) window.clearTimeout(matchmakingTimerRef.current);
+  }, []);
+
   const handleSelectArena = useCallback(
     (arena: TourArena) => {
       if (statsRef.current.coins < arena.entryFee) {
@@ -477,7 +489,12 @@ export function App() {
         startMatch({ mode: 'practice', tour: null });
         return;
       }
-      startMatch({ mode: 'vs_ai', tour: arena });
+      setMatchmakingArena(arena);
+      if (matchmakingTimerRef.current) window.clearTimeout(matchmakingTimerRef.current);
+      matchmakingTimerRef.current = window.setTimeout(() => {
+        setMatchmakingArena(null);
+        startMatch({ mode: 'vs_ai', tour: arena });
+      }, 1150);
     },
     [showToast, startMatch]
   );
@@ -587,69 +604,98 @@ export function App() {
       let ringEarnedName: string | null = null;
       let chestEarned = false;
 
+      const resolvedMatchId = prev.matchId;
+      const alreadyProcessed = statsRef.current.processedMatchIds.includes(resolvedMatchId);
+
       if (!isPractice) {
         if (isHumanWin) {
-          coinsDelta = tour ? tour.prize : Math.max(2000, prev.prizeCoins);
+          coinsDelta = tour ? prev.prizeCoins || tour.prize : Math.max(2000, prev.prizeCoins);
           trophiesDelta = tour ? tour.trophyWin : 15;
         } else {
-          coinsDelta = tour ? -tour.entryFee : 0;
+          coinsDelta = tour ? -(prev.entryFee || tour.entryFee) : 0;
           trophiesDelta = tour ? -tour.trophyLoss : 0;
         }
       } else {
         coinsDelta = 500;
       }
 
-      commitStats((s) => {
-        let nextCoins = Math.max(0, s.coins + coinsDelta);
-        let nextTrophies = Math.max(0, s.trophies + trophiesDelta);
-        let nextTourTrophies = { ...s.tourTrophies };
-        let nextRings = [...s.rings];
-        let nextChests = s.chests.map((c) => ({ ...c }));
+      if (!alreadyProcessed) {
+        commitStats((s) => {
+          if (s.processedMatchIds.includes(resolvedMatchId)) return s; // strict duplicate guard
 
-        if (tour && !isPractice) {
-          const curTourT = Math.max(0, (nextTourTrophies[tour.id] ?? 0) + trophiesDelta);
-          nextTourTrophies[tour.id] = curTourT;
-          if (isHumanWin && curTourT >= tour.trophyTarget && !nextRings.includes(tour.id)) {
-            nextRings.push(tour.id);
-            ringEarnedName = tour.ringName;
+          let nextCoins = Math.max(0, s.coins + coinsDelta);
+          let nextTrophies = Math.max(0, s.trophies + trophiesDelta);
+          let nextTourTrophies = { ...s.tourTrophies };
+          let nextRings = [...s.rings];
+          let nextChests = s.chests.map((c) => ({ ...c }));
+
+          if (tour && !isPractice) {
+            const curTourT = Math.max(0, (nextTourTrophies[tour.id] ?? 0) + trophiesDelta);
+            nextTourTrophies[tour.id] = curTourT;
+            if (isHumanWin && curTourT >= tour.trophyTarget && !nextRings.includes(tour.id)) {
+              nextRings.push(tour.id);
+              ringEarnedName = tour.ringName;
+            }
           }
-        }
 
-        // Award a Victory Chest in first empty slot on win
-        if (isHumanWin && !isPractice) {
-          const emptyIdx = nextChests.findIndex((c) => c.empty);
-          if (emptyIdx !== -1) {
-            nextChests[emptyIdx] = {
-              ...nextChests[emptyIdx],
-              empty: false,
-              unlockAtMs: 0,
-              tier: tour && tour.entryFee >= 50000 ? 'epic' : tour && tour.entryFee >= 10000 ? 'rare' : 'classic',
-            };
-            chestEarned = true;
+          // Award a Victory Chest in first empty slot on win
+          if (isHumanWin && !isPractice) {
+            const emptyIdx = nextChests.findIndex((c) => c.empty);
+            if (emptyIdx !== -1) {
+              nextChests[emptyIdx] = {
+                ...nextChests[emptyIdx],
+                empty: false,
+                unlockAtMs: 0,
+                tier: tour && (prev.entryFee || tour.entryFee) >= 50000 ? 'epic' : tour && (prev.entryFee || tour.entryFee) >= 10000 ? 'rare' : 'classic',
+              };
+              chestEarned = true;
+            }
           }
-        }
 
-        const nextStreak = isPractice ? s.currentStreak : isHumanWin ? s.currentStreak + 1 : 0;
-        let updated: PlayerStats = {
-          ...s,
-          coins: nextCoins,
-          trophies: nextTrophies,
-          winChips: isHumanWin && !isPractice ? s.winChips + coinsDelta : s.winChips,
-          tourTrophies: nextTourTrophies,
-          rings: nextRings,
-          chests: nextChests,
-          matchesPlayed: isPractice ? s.matchesPlayed : s.matchesPlayed + 1,
-          wins: isPractice ? s.wins : s.wins + (isHumanWin ? 1 : 0),
-          losses: isPractice ? s.losses : s.losses + (isHumanWin ? 0 : 1),
-          currentStreak: nextStreak,
-          bestStreak: Math.max(s.bestStreak, nextStreak),
-          seasonXp: Math.min(1000, s.seasonXp + (isHumanWin ? 85 : 25)),
-        };
-        updated = addXpAndLevelUp(updated, xpEarned);
-        return updated;
-      });
+          const nextStreak = isPractice ? s.currentStreak : isHumanWin ? s.currentStreak + 1 : 0;
+          const historyEntry: MatchHistoryRecord | null = isPractice
+            ? null
+            : {
+                matchId: resolvedMatchId,
+                timestamp: Date.now(),
+                tableName: tour?.name ?? 'Quick 1v1',
+                mode: settingsRef.current.mode,
+                opponentName: resolved.players[1].name,
+                result: isHumanWin ? 'win' : 'loss',
+                entryFee: prev.entryFee,
+                prizeCoins: prev.prizeCoins,
+                coinsDelta,
+                ballsPocketed: resolved.pocketedCount[0],
+                shotsTaken: resolved.shotsTaken,
+                foulsCommitted: resolved.foulsCommitted,
+              };
 
-      if (!isPractice) {
+          let updated: PlayerStats = {
+            ...s,
+            coins: nextCoins,
+            trophies: nextTrophies,
+            // Separate Total Winnings strictly from balance; only valid completed wins increment it
+            winChips: isHumanWin && !isPractice ? s.winChips + Math.max(0, coinsDelta) : s.winChips,
+            tourTrophies: nextTourTrophies,
+            rings: nextRings,
+            chests: nextChests,
+            matchesPlayed: isPractice ? s.matchesPlayed : s.matchesPlayed + 1,
+            wins: isPractice ? s.wins : s.wins + (isHumanWin ? 1 : 0),
+            losses: isPractice ? s.losses : s.losses + (isHumanWin ? 0 : 1),
+            currentStreak: nextStreak,
+            bestStreak: Math.max(s.bestStreak, nextStreak),
+            seasonXp: Math.min(POOL_PASS_MAX_XP, s.seasonXp + (isHumanWin ? 95 : 30)),
+            matchHistory: historyEntry
+              ? [historyEntry, ...s.matchHistory].slice(0, 50)
+              : s.matchHistory,
+            processedMatchIds: [...s.processedMatchIds, resolvedMatchId].slice(-150),
+          };
+          updated = addXpAndLevelUp(updated, xpEarned);
+          return updated;
+        });
+      }
+
+      if (!isPractice && !alreadyProcessed) {
         bumpMission('play_matches', 1);
         if (isHumanWin) bumpMission('win_matches', 1);
       }
@@ -1036,6 +1082,8 @@ export function App() {
             aiAnimating: activePlayer.isAi && showCue,
             cueDesign,
             aimLengthMult: activePlayer.isAi ? 1 : cueEff.aimLengthMult,
+            stickerId: statsRef.current.selectedStickerId,
+            timeSec: now / 1000,
           });
           renderTransformRef.current = transform;
           ctx.restore();
@@ -1112,7 +1160,7 @@ export function App() {
           ...prev,
           coins: prev.coins + m.rewardCoins,
           cash: prev.cash + m.rewardCash,
-          seasonXp: Math.min(1000, prev.seasonXp + 75),
+          seasonXp: Math.min(POOL_PASS_MAX_XP, prev.seasonXp + (m.period === 'weekly' ? 160 : 85)),
           missions: prev.missions.map((x) =>
             x.id === missionId ? { ...x, claimed: true } : x
           ),
@@ -1143,17 +1191,51 @@ export function App() {
     showToast(`Day ${row.day} Claimed: +${formatChips(row.coins)} Coins & +${row.cash} Cash!`);
   };
 
-  const handleClaimSeasonTier = (tierNum: number) => {
-    const tier = SEASON_PASS_TIERS.find((t) => t.tier === tierNum);
-    if (!tier || stats.seasonXp < tier.xpNeeded || stats.seasonClaimedTiers.includes(tierNum)) return;
+  const handleUnlockPremiumPass = () => {
+    if (stats.poolPassPremium || stats.cash < POOL_PASS_PREMIUM_COST_CASH) return;
     commitStats((prev) => ({
       ...prev,
-      coins: prev.coins + tier.coins,
-      cash: prev.cash + tier.cash,
-      seasonClaimedTiers: [...prev.seasonClaimedTiers, tierNum],
+      cash: prev.cash - POOL_PASS_PREMIUM_COST_CASH,
+      poolPassPremium: true,
     }));
     poolAudio.playWinFanfare();
-    showToast(`Pool Pass Tier ${tierNum}: +${formatChips(tier.coins)} Coins!`);
+    showToast('Pool Pass Premium Unlocked! Claim Legendary cues & stickers!');
+  };
+
+  const handleClaimSeasonTier = (tierNum: number, track: 'free' | 'premium') => {
+    const tier = SEASON_PASS_TIERS.find((t) => t.tier === tierNum);
+    if (!tier || stats.seasonXp < tier.xpNeeded) return;
+    if (track === 'free') {
+      if (stats.seasonClaimedTiers.includes(tierNum)) return;
+      commitStats((prev) => ({
+        ...prev,
+        coins: prev.coins + tier.coins,
+        cash: prev.cash + tier.cash,
+        seasonClaimedTiers: [...prev.seasonClaimedTiers, tierNum],
+        ...(tier.freeCueId ? { cueLevels: { ...prev.cueLevels, [tier.freeCueId]: prev.cueLevels[tier.freeCueId] ?? 1 } } : {}),
+        ...(tier.freeStickerId
+          ? { unlockedStickerIds: Array.from(new Set([...prev.unlockedStickerIds, tier.freeStickerId])) }
+          : {}),
+      }));
+      poolAudio.playWinFanfare();
+      showToast(`Pool Pass Tier ${tierNum} Free Claimed!`);
+    } else {
+      if (!stats.poolPassPremium || stats.seasonPremiumClaimedTiers.includes(tierNum)) return;
+      commitStats((prev) => ({
+        ...prev,
+        coins: prev.coins + tier.premiumCoins,
+        cash: prev.cash + tier.premiumCash,
+        seasonPremiumClaimedTiers: [...prev.seasonPremiumClaimedTiers, tierNum],
+        ...(tier.premiumCueId
+          ? { cueLevels: { ...prev.cueLevels, [tier.premiumCueId]: prev.cueLevels[tier.premiumCueId] ?? 1 } }
+          : {}),
+        ...(tier.premiumStickerId
+          ? { unlockedStickerIds: Array.from(new Set([...prev.unlockedStickerIds, tier.premiumStickerId])) }
+          : {}),
+      }));
+      poolAudio.playWinFanfare();
+      showToast(`Pool Pass Tier ${tierNum} Premium Claimed!`);
+    }
   };
 
   const handleBuyCue = (cue: CueDesign) => {
@@ -1307,6 +1389,13 @@ export function App() {
           onOpenSettings={() => setSettingsOpenFromLobby(true)}
           onUpdateSettings={updateSettings}
           onSelectArena={handleSelectArena}
+          onSetEntryFee={(tourId, fee) => {
+            commitStats((prev) => ({
+              ...prev,
+              customEntryFeeByTour: { ...prev.customEntryFeeByTour, [tourId]: fee },
+            }));
+            showToast(`Stake updated to ${formatChips(fee)} coins`);
+          }}
         />
       )}
 
@@ -1324,6 +1413,13 @@ export function App() {
           onUpdateName={(name) => updateSettings({ player1Name: name })}
           onSelectAvatar={(avatarId) => commitStats((prev) => ({ ...prev, avatarId }))}
           onClaimMilestone={handleClaimMilestone}
+          onImportProgress={(importedStats, importedSettings) => {
+            statsRef.current = importedStats;
+            setStats(importedStats);
+            savePoolStats(importedStats);
+            if (importedSettings) updateSettings(importedSettings);
+            showToast('Progress restored from device backup!');
+          }}
         />
       )}
 
@@ -1751,7 +1847,71 @@ export function App() {
           onClaimMission={handleClaimMission}
           onClaimDaily={handleClaimDaily}
           onClaimSeasonTier={handleClaimSeasonTier}
+          onUnlockPremiumPass={handleUnlockPremiumPass}
         />
+      )}
+
+      {activeModal === 'tables' && (
+        <TableCollectionModal
+          stats={stats}
+          settings={settings}
+          onClose={() => setActiveModal('none')}
+          onSelectTheme={(theme: TableThemeId) => {
+            updateSettings({ tableTheme: theme });
+            showToast(`Applied ${theme.replace('_', ' ')} cloth!`);
+          }}
+          onSelectSticker={(stickerId: string) => {
+            commitStats((prev) => ({ ...prev, selectedStickerId: stickerId }));
+            showToast('Table sticker updated!');
+          }}
+          onBuySticker={(st: TableStickerDef) => {
+            if (stats.coins < st.priceCoins) return;
+            commitStats((prev) => ({
+              ...prev,
+              coins: prev.coins - st.priceCoins,
+              unlockedStickerIds: Array.from(new Set([...prev.unlockedStickerIds, st.id])),
+              selectedStickerId: st.id,
+            }));
+            poolAudio.playWinFanfare();
+            showToast(`Unlocked & Applied ${st.name}!`);
+          }}
+          onPlayArena={handleSelectArena}
+        />
+      )}
+
+      {matchmakingArena && (
+        <div className="fixed inset-0 z-[80] bg-[#06101c]/92 backdrop-blur-md flex flex-col items-center justify-center p-4 text-center">
+          <div className="w-full max-w-[420px] rounded-2xl border-2 border-amber-400/50 bg-gradient-to-b from-[#172540] to-[#0a1220] p-5 shadow-2xl">
+            <div className="text-[10px] font-black uppercase tracking-[0.22em] text-amber-300">
+              Matchmaking · {matchmakingArena.name}
+            </div>
+            <div className="flex items-center justify-around my-4">
+              <div className="flex flex-col items-center">
+                <div className="w-14 h-14 rounded-2xl bg-emerald-500 border-2 border-lime-300 flex items-center justify-center text-lg font-black">
+                  {makeInitials(settings.player1Name || 'Alfaj', 'P1')}
+                </div>
+                <span className="text-xs font-extrabold mt-1">{settings.player1Name || 'Alfaj'}</span>
+              </div>
+              <div className="text-center">
+                <div className="text-xl font-black text-amber-300">VS</div>
+                <div className="text-[10px] font-mono text-emerald-300">
+                  Prize {formatChips(matchmakingArena.prize)}
+                </div>
+              </div>
+              <div className="flex flex-col items-center">
+                <div className="w-14 h-14 rounded-2xl bg-rose-600 border-2 border-rose-300 flex items-center justify-center text-lg font-black animate-pulse">
+                  {matchmakingArena.ringBadge}
+                </div>
+                <span className="text-xs font-extrabold mt-1">
+                  {matchmakingArena.aiDifficulty.toUpperCase()} Opponent
+                </span>
+              </div>
+            </div>
+            <div className="text-[11px] font-bold text-white/70">
+              Pairing table · Entry {formatChips(matchmakingArena.entryFee)} coins…
+            </div>
+          </div>
+        </div>
       )}
 
       {(activeModal === 'events' || activeModal === 'minigames') && (

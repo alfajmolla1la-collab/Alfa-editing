@@ -15,7 +15,8 @@ export type LobbyModal =
   | 'leaderboard'
   | 'seasons'
   | 'events'
-  | 'minigames';
+  | 'minigames'
+  | 'tables';
 
 export type GameMode = 'vs_ai' | 'local_2p' | 'practice' | 'offline';
 
@@ -130,7 +131,23 @@ export interface DailyMission {
   rewardCash: number;
   rewardXp: number;
   claimed: boolean;
+  period?: 'daily' | 'weekly';
   metric: 'pocket_balls' | 'win_matches' | 'play_matches' | 'use_spin' | 'power_shots' | 'practice_shots';
+}
+
+export interface MatchHistoryRecord {
+  matchId: string;
+  timestamp: number;
+  tableName: string;
+  mode: GameMode;
+  opponentName: string;
+  result: 'win' | 'loss';
+  entryFee: number;
+  prizeCoins: number;
+  coinsDelta: number;
+  ballsPocketed: number;
+  shotsTaken: number;
+  foulsCommitted: number;
 }
 
 export interface TrophyMilestone {
@@ -211,8 +228,15 @@ export interface PlayerStats {
   claimedTrophyMilestones: number[];
   seasonXp: number;
   seasonClaimedTiers: number[];
+  poolPassPremium: boolean;
+  seasonPremiumClaimedTiers: number[];
   lastSpinDate: string;
   activeTourId: string;
+  selectedStickerId: string;
+  unlockedStickerIds: string[];
+  customEntryFeeByTour: Record<string, number>;
+  matchHistory: MatchHistoryRecord[];
+  processedMatchIds: string[];
 }
 
 export interface GameOverSummary {
@@ -248,5 +272,6 @@ export interface MatchSnapshot {
   entryFee: number;
   prizeCoins: number;
   tourId: string | null;
+  matchId: string;
   speedOverride?: BallSpeedMode;
 }

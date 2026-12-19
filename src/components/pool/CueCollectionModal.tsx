@@ -21,12 +21,12 @@ interface CueCollectionModalProps {
 
 const FILTERS: { id: 'all' | 'owned' | CueTier; label: string }[] = [
   { id: 'all', label: 'All (108)' },
-  { id: 'owned', label: 'Owned' },
-  { id: 'classic', label: 'Classic' },
-  { id: 'pro', label: 'Pro' },
-  { id: 'rare', label: 'Rare' },
+  { id: 'legendary', label: '★ Legendary' },
   { id: 'epic', label: 'Epic' },
-  { id: 'legendary', label: 'Legendary' },
+  { id: 'rare', label: 'Rare' },
+  { id: 'pro', label: 'Pro' },
+  { id: 'classic', label: 'Classic' },
+  { id: 'owned', label: 'Owned' },
 ];
 
 const CueStickPreview: React.FC<{ cue: CueDesign; compact?: boolean }> = ({ cue, compact }) => {
@@ -35,7 +35,7 @@ const CueStickPreview: React.FC<{ cue: CueDesign; compact?: boolean }> = ({ cue,
       className={`relative w-full flex items-center ${compact ? 'h-4' : 'h-6'}`}
       style={
         cue.glowColor
-          ? { filter: `drop-shadow(0 0 6px ${cue.glowColor})` }
+          ? { filter: `drop-shadow(0 0 ${cue.tier === 'legendary' ? '9px' : '6px'} ${cue.glowColor})` }
           : undefined
       }
     >

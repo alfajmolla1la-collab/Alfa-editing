@@ -20,6 +20,8 @@ import {
   TableThemeId,
 } from '../types/pool';
 
+import { drawStickerDecal } from './stickerCatalog';
+
 export interface RenderOptions {
   balls: BallState[];
   themeId: TableThemeId;
@@ -36,6 +38,8 @@ export interface RenderOptions {
   aiAnimating: boolean;
   cueDesign?: CueDesign;
   aimLengthMult?: number;
+  stickerId?: string;
+  timeSec?: number;
 }
 
 const LOGICAL_TOTAL_W = TABLE_W + RAIL_THICKNESS * 2;
@@ -362,6 +366,11 @@ export class PoolTableRenderer {
     ctx.save();
     ctx.translate(RAIL_THICKNESS, RAIL_THICKNESS);
 
+    // Decorative Table Sticker printed subtly into the felt (never blocks gameplay!)
+    if (opts.stickerId && opts.stickerId !== 'none') {
+      drawStickerDecal(ctx, opts.stickerId, TABLE_W * 0.5, TABLE_H * 0.5, 92);
+    }
+
     // Ball-in-hand behind head string guide zone
     if (opts.ballInHand && opts.ballInHandBehindLine) {
       ctx.fillStyle = 'rgba(16, 185, 129, 0.10)';
@@ -446,9 +455,18 @@ export class PoolTableRenderer {
       ctx.restore();
     }
 
-    // 6. Draw Cue Stick with realistic taper, custom cue design & power pullback
+    // 6. Draw Cue Stick with realistic taper, custom cue design, animated Legendary aura & power pullback
     if (opts.showCue && cue && !cue.pocketed && !cue.sinking) {
-      this.drawCueStick(ctx, cue, opts.aimAngle, opts.power01, opts.quality, opts.aiAnimating, opts.cueDesign);
+      this.drawCueStick(
+        ctx,
+        cue,
+        opts.aimAngle,
+        opts.power01,
+        opts.quality,
+        opts.aiAnimating,
+        opts.cueDesign,
+        opts.timeSec ?? 0
+      );
     }
 
     ctx.restore();
@@ -634,7 +652,8 @@ export class PoolTableRenderer {
     power01: number,
     quality: GraphicsQuality,
     aiAnimating: boolean,
-    cueDesign?: CueDesign
+    cueDesign?: CueDesign,
+    timeSec = 0
   ) {
     const pullback = 24 + power01 * 135;
     const stickLen = 368;
@@ -647,6 +666,10 @@ export class PoolTableRenderer {
     const buttB = aiAnimating ? '#1C0202' : cueDesign?.buttSecondary ?? '#120804';
     const inlay = aiAnimating ? '#FCA5A5' : cueDesign?.inlayColor ?? '#D4A843';
     const glow = aiAnimating ? null : cueDesign?.glowColor ?? null;
+    const isAnimatedTier =
+      !aiAnimating &&
+      cueDesign &&
+      (cueDesign.tier === 'legendary' || cueDesign.tier === 'epic');
 
     ctx.save();
     ctx.translate(cue.x, cue.y);
@@ -654,12 +677,13 @@ export class PoolTableRenderer {
 
     if (quality !== 'fallback') {
       if (glow) {
+        const pulse = isAnimatedTier ? 0.24 + 0.14 * Math.sin(timeSec * 4.5) : 0.22;
         ctx.save();
         ctx.shadowColor = glow;
-        ctx.shadowBlur = 12;
+        ctx.shadowBlur = isAnimatedTier ? 16 + 6 * Math.sin(timeSec * 4.5) : 12;
         ctx.fillStyle = glow;
-        ctx.globalAlpha = 0.25;
-        ctx.fillRect(pullback + 10, -5, stickLen - 10, 10);
+        ctx.globalAlpha = pulse;
+        ctx.fillRect(pullback + 8, -5.5, stickLen - 8, 11);
         ctx.restore();
       }
       ctx.fillStyle = 'rgba(0,0,0,0.34)';
@@ -715,6 +739,33 @@ export class PoolTableRenderer {
     // Gold/inlay butt cap
     ctx.fillStyle = inlay;
     ctx.fillRect(pullback + stickLen - 9, -7.2, 9, 14.4);
+
+    // Animated energy shimmer streak sweeping along Legendary & Epic cues
+    if (quality !== 'fallback' && isAnimatedTier && glow) {
+      const sweep = (timeSec * 0.72) % 1;
+      const sx = pullback + stickLen - sweep * stickLen;
+      const grad = ctx.createLinearGradient(sx - 38, 0, sx + 38, 0);
+      grad.addColorStop(0, 'rgba(255,255,255,0)');
+      grad.addColorStop(0.5, 'rgba(255,255,255,0.75)');
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = grad;
+      ctx.globalAlpha = cueDesign?.tier === 'legendary' ? 0.68 : 0.45;
+      ctx.fillRect(Math.max(pullback + 4, sx - 38), -6.5, 76, 13);
+
+      // Tip energy flare for Legendary cues
+      if (cueDesign?.tier === 'legendary') {
+        const flareR = 5.5 + 2.2 * Math.sin(timeSec * 7);
+        const flare = ctx.createRadialGradient(pullback + 2, 0, 0.5, pullback + 2, 0, flareR);
+        flare.addColorStop(0, '#FFFFFF');
+        flare.addColorStop(0.45, glow);
+        flare.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.globalAlpha = 0.85;
+        ctx.fillStyle = flare;
+        ctx.beginPath();
+        ctx.arc(pullback + 2, 0, flareR, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
 
     ctx.restore();
   }

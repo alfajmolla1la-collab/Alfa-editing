@@ -16,6 +16,7 @@ interface MatchLobbyCarouselProps {
   onOpenSettings: () => void;
   onUpdateSettings: (patch: Partial<GameSettings>) => void;
   onSelectArena: (arena: TourArena) => void;
+  onSetEntryFee?: (tourId: string, fee: number) => void;
 }
 
 const SPEED_MODES: BallSpeedMode[] = ['slow', 'normal', 'fast'];
@@ -30,6 +31,7 @@ export const MatchLobbyCarousel: React.FC<MatchLobbyCarouselProps> = ({
   onOpenSettings,
   onUpdateSettings,
   onSelectArena,
+  onSetEntryFee,
 }) => {
   return (
     <div className="fixed inset-0 flex flex-col overflow-hidden select-none text-white bg-[#0a2d1b]">
@@ -103,13 +105,16 @@ export const MatchLobbyCarousel: React.FC<MatchLobbyCarouselProps> = ({
         {TOUR_ARENAS.map((arena) => {
           const curTrophies = stats.tourTrophies[arena.id] ?? 0;
           const hasRing = stats.rings.includes(arena.id);
-          const canAfford = stats.coins >= arena.entryFee;
+          const effectiveEntry = stats.customEntryFeeByTour[arena.id] ?? arena.entryFee;
+          const effectivePrize = effectiveEntry * 2;
+          const canAfford = stats.coins >= effectiveEntry;
           const pct = Math.min(100, Math.round((curTrophies / arena.trophyTarget) * 100));
+          const isHighStake = arena.id === 'table-1m' || arena.id === 'table-5m' || arena.id === 'table-10m';
 
           return (
             <div
               key={arena.id}
-              className="snap-center shrink-0 w-[235px] sm:w-[270px] h-full max-h-[270px] rounded-2xl border-2 border-white/30 shadow-[0_16px_38px_rgba(0,0,0,0.65)] p-3 flex flex-col justify-between relative overflow-hidden"
+              className="snap-center shrink-0 w-[235px] sm:w-[270px] h-full max-h-[280px] rounded-2xl border-2 border-white/30 shadow-[0_16px_38px_rgba(0,0,0,0.65)] p-3 flex flex-col justify-between relative overflow-hidden"
               style={{
                 background: `linear-gradient(155deg, ${arena.cardFrom}, ${arena.cardTo})`,
               }}
@@ -154,24 +159,42 @@ export const MatchLobbyCarousel: React.FC<MatchLobbyCarouselProps> = ({
                 </div>
               </div>
 
-              {/* Prize & Entry Fee */}
-              <div className="text-center bg-black/25 rounded-xl py-1.5 border border-white/10">
+              {/* Prize & Configurable Entry Fee */}
+              <div className="text-center bg-black/25 rounded-xl py-1.5 px-2 border border-white/10">
                 <div className="text-[9px] font-bold uppercase tracking-widest text-white/75">
                   Match Prize
                 </div>
                 <div className="flex items-center justify-center gap-1 text-lg sm:text-xl font-mono font-black text-amber-300 leading-tight">
                   <Coins className="w-4 h-4" />
-                  {formatChips(arena.prize)}
+                  {formatChips(effectivePrize)}
                 </div>
-                <div className="text-[10px] font-bold text-white/85">
-                  Entry: {formatChips(arena.entryFee)} · {arena.aiDifficulty.toUpperCase()} AI
+                <div className="flex items-center justify-center gap-1 mt-0.5 text-[10px] font-bold text-white/85">
+                  <span>Entry: {formatChips(effectiveEntry)} · {arena.aiDifficulty.toUpperCase()}</span>
                 </div>
+                {isHighStake && onSetEntryFee && (
+                  <div className="flex items-center justify-center gap-1 mt-1">
+                    {[1_000_000, 5_000_000, 10_000_000].map((fee) => (
+                      <button
+                        key={fee}
+                        type="button"
+                        onClick={() => onSetEntryFee(arena.id, fee)}
+                        className={`px-1.5 py-0.5 rounded text-[8px] font-black border transition ${
+                          effectiveEntry === fee
+                            ? 'bg-amber-400 text-[#1e1202] border-yellow-200'
+                            : 'bg-black/35 text-white/75 border-white/15 hover:bg-black/55'
+                        }`}
+                      >
+                        {formatChips(fee)}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* Play Button */}
               <button
                 type="button"
-                onClick={() => onSelectArena(arena)}
+                onClick={() => onSelectArena({ ...arena, entryFee: effectiveEntry, prize: effectivePrize })}
                 className={`w-full flex items-center justify-center gap-1.5 py-2 rounded-xl font-['Outfit'] text-sm font-black shadow-lg active:scale-95 transition ${
                   canAfford
                     ? 'bg-gradient-to-r from-emerald-400 to-green-300 text-[#03140b]'
