@@ -69,14 +69,14 @@ export const TOUR_ARENAS: TourArena[] = [
     trophyWin: 65,
     trophyLoss: 25,
     aiDifficulty: 'hard',
-    theme: 'obsidian',
-    ruleLabel: '10M Entry · Legend Rules',
-    cardFrom: '#B45309',
+    theme: 'royal_purple',
+    ruleLabel: '10M Entry · Royal Purple',
+    cardFrom: '#7E22CE',
     cardTo: '#1E1B4B',
-    accentColor: '#FACC15',
-    ringName: '10M Legend Ring',
-    ringColor: '#FACC15',
-    ringGem: '#F43F5E',
+    accentColor: '#E879F9',
+    ringName: '10M Royal Ring',
+    ringColor: '#E2E8F0',
+    ringGem: '#A855F7',
     ringBadge: '10M',
     featuredCueId: 'cue-royal-reign',
   },
@@ -386,6 +386,42 @@ export function buildLeaderboard(playerName: string, level: number, trophies: nu
   return all.map((entry, idx) => ({ ...entry, rank: idx + 1 }));
 }
 
+export interface SpecialRingDef {
+  id: string;
+  name: string;
+  badge: string;
+  ringColor: string;
+  ringGem: string;
+  source: string;
+}
+
+export const SPECIAL_RINGS: SpecialRingDef[] = [
+  {
+    id: 'royal-purple-ring',
+    name: 'Gothic 8 Ring',
+    badge: '8Z',
+    ringColor: '#E2E8F0',
+    ringGem: '#9333EA',
+    source: 'Royal Purple Starter Ring',
+  },
+  {
+    id: 'pool-pass-ring',
+    name: 'Pool Pass Ring',
+    badge: 'PP',
+    ringColor: '#FACC15',
+    ringGem: '#38BDF8',
+    source: 'Pool Pass Tier 2 Premium',
+  },
+  {
+    id: 'mythic-pass-ring',
+    name: 'Mythic Crown Ring',
+    badge: '★',
+    ringColor: '#FDE047',
+    ringGem: '#EC4899',
+    source: 'Pool Pass Tier 10 Premium',
+  },
+];
+
 export interface PoolPassTierDef {
   tier: number;
   xpNeeded: number;
@@ -393,10 +429,13 @@ export interface PoolPassTierDef {
   cash: number;
   freeCueId?: string;
   freeStickerId?: string;
+  freeBox?: boolean;
   premiumCoins: number;
   premiumCash: number;
   premiumCueId?: string;
   premiumStickerId?: string;
+  premiumRingId?: string;
+  premiumBox?: boolean;
   label: string;
 }
 
@@ -404,16 +443,16 @@ export const POOL_PASS_PREMIUM_COST_CASH = 35;
 export const POOL_PASS_MAX_XP = 1500;
 
 export const SEASON_PASS_TIERS: PoolPassTierDef[] = [
-  { tier: 1, xpNeeded: 60, coins: 200_000, cash: 2, premiumCoins: 750_000, premiumCash: 6, freeStickerId: 'chicken', label: 'Starter Kickoff' },
-  { tier: 2, xpNeeded: 160, coins: 350_000, cash: 3, premiumCoins: 1_000_000, premiumCash: 8, premiumStickerId: 'crown', label: 'Crown Crest' },
-  { tier: 3, xpNeeded: 280, coins: 500_000, cash: 4, premiumCoins: 1_500_000, premiumCash: 10, premiumCueId: 'cue-048', label: 'Rare Cue Tier' },
-  { tier: 4, xpNeeded: 420, coins: 750_000, cash: 5, premiumCoins: 2_000_000, premiumCash: 12, freeStickerId: 'clover', label: 'Lucky Charm' },
-  { tier: 5, xpNeeded: 580, coins: 1_000_000, cash: 6, premiumCoins: 2_500_000, premiumCash: 15, premiumCueId: 'cue-072', label: 'Epic Power Cue' },
-  { tier: 6, xpNeeded: 760, coins: 1_250_000, cash: 8, premiumCoins: 3_000_000, premiumCash: 18, premiumStickerId: 'lightning', label: 'High Roller' },
-  { tier: 7, xpNeeded: 940, coins: 1_500_000, cash: 10, premiumCoins: 4_000_000, premiumCash: 22, freeCueId: 'cue-052', label: 'Rare Bonus Cue' },
-  { tier: 8, xpNeeded: 1120, coins: 2_000_000, cash: 12, premiumCoins: 5_000_000, premiumCash: 26, premiumStickerId: 'dragon', label: 'Dragon Seal' },
-  { tier: 9, xpNeeded: 1320, coins: 3_000_000, cash: 15, premiumCoins: 7_500_000, premiumCash: 35, premiumCueId: 'cue-094', label: 'Legendary Cue' },
-  { tier: 10, xpNeeded: 1500, coins: 5_000_000, cash: 25, premiumCoins: 12_000_000, premiumCash: 50, premiumCueId: 'cue-royal-reign', premiumStickerId: 'star', label: 'Grand Mythic Finale' },
+  { tier: 1, xpNeeded: 60, coins: 200_000, cash: 2, freeStickerId: 'chicken', premiumCoins: 750_000, premiumCash: 6, premiumCueId: 'cue-048', label: 'Starter Kickoff' },
+  { tier: 2, xpNeeded: 160, coins: 350_000, cash: 3, freeBox: true, premiumCoins: 1_000_000, premiumCash: 8, premiumRingId: 'pool-pass-ring', premiumBox: true, label: 'Pass Ring' },
+  { tier: 3, xpNeeded: 280, coins: 500_000, cash: 4, freeStickerId: 'clover', premiumCoins: 1_500_000, premiumCash: 10, premiumStickerId: 'crown', label: 'Crown Crest' },
+  { tier: 4, xpNeeded: 420, coins: 750_000, cash: 5, freeBox: true, premiumCoins: 2_000_000, premiumCash: 12, premiumBox: true, label: 'Treasure Box' },
+  { tier: 5, xpNeeded: 580, coins: 1_000_000, cash: 6, freeCueId: 'cue-052', premiumCoins: 2_500_000, premiumCash: 15, premiumCueId: 'cue-072', label: 'Epic Cue Tier' },
+  { tier: 6, xpNeeded: 760, coins: 1_250_000, cash: 8, freeBox: false, premiumCoins: 3_000_000, premiumCash: 18, premiumStickerId: 'lightning', label: 'High Roller' },
+  { tier: 7, xpNeeded: 940, coins: 1_500_000, cash: 10, freeBox: true, premiumCoins: 4_000_000, premiumCash: 22, premiumBox: true, label: 'Elite Vault' },
+  { tier: 8, xpNeeded: 1120, coins: 2_000_000, cash: 12, freeStickerId: 'flame8', premiumCoins: 5_000_000, premiumCash: 26, premiumStickerId: 'dragon', label: 'Dragon Seal' },
+  { tier: 9, xpNeeded: 1320, coins: 3_000_000, cash: 15, freeBox: true, premiumCoins: 7_500_000, premiumCash: 35, premiumCueId: 'cue-094', label: 'Legendary Cue' },
+  { tier: 10, xpNeeded: 1500, coins: 5_000_000, cash: 25, freeCueId: 'cue-060', premiumCoins: 12_000_000, premiumCash: 50, premiumCueId: 'cue-royal-reign', premiumRingId: 'mythic-pass-ring', premiumStickerId: 'star', label: 'Grand Finale' },
 ];
 
 export const LUCKY_WHEEL_SLICES = [

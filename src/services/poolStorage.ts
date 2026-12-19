@@ -35,7 +35,9 @@ export const DEFAULT_STATS: PlayerStats = {
   uid: generateUid('ALF'),
   sid: generateUid('SID'),
   avatarId: 'cyber-8',
-  rings: [],
+  rings: ['royal-purple-ring'],
+  equippedRingId: 'royal-purple-ring',
+  ringWinsByTour: {},
   tourTrophies: {},
   equippedCueId: 'cue-001',
   cueLevels: { 'cue-001': 1 },
@@ -115,7 +117,14 @@ export function loadPoolStats(): PlayerStats {
       ...parsed,
       cueLevels: { 'cue-001': 1, ...(parsed.cueLevels || {}) },
       tourTrophies: { ...(parsed.tourTrophies || {}) },
-      rings: Array.isArray(parsed.rings) ? parsed.rings : [],
+      rings: Array.isArray(parsed.rings)
+        ? Array.from(new Set(['royal-purple-ring', ...parsed.rings]))
+        : ['royal-purple-ring'],
+      equippedRingId:
+        parsed.equippedRingId === null
+          ? null
+          : parsed.equippedRingId || 'royal-purple-ring',
+      ringWinsByTour: { ...(parsed.ringWinsByTour || {}) },
       chests:
         Array.isArray(parsed.chests) && parsed.chests.length === 4
           ? parsed.chests

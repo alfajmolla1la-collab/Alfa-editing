@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { X, Check, Lock, Sparkles, Coins, Play, Layers } from 'lucide-react';
+import { X, Check, Lock, Sparkles, Coins, Play, Layers, CircleDot } from 'lucide-react';
 import { GameSettings, PlayerStats, TableThemeId, TourArena } from '../../types/pool';
 import { TABLE_THEMES } from '../../game/poolConstants';
 import { TABLE_STICKERS, TableStickerDef } from '../../game/stickerCatalog';
-import { TOUR_ARENAS } from '../../game/tourCatalog';
+import { SPECIAL_RINGS, TOUR_ARENAS } from '../../game/tourCatalog';
 import { formatChips } from '../../services/poolStorage';
+import { TableRingBadge } from './TableRingBadge';
 
 interface TableCollectionModalProps {
   stats: PlayerStats;
@@ -13,6 +14,7 @@ interface TableCollectionModalProps {
   onSelectTheme: (theme: TableThemeId) => void;
   onSelectSticker: (stickerId: string) => void;
   onBuySticker: (sticker: TableStickerDef) => void;
+  onEquipRing: (ringId: string | null) => void;
   onPlayArena: (arena: TourArena) => void;
 }
 
@@ -25,43 +27,80 @@ export const TableCollectionModal: React.FC<TableCollectionModalProps> = ({
   onSelectTheme,
   onSelectSticker,
   onBuySticker,
+  onEquipRing,
   onPlayArena,
 }) => {
-  const [tab, setTab] = useState<'stickers' | 'tables'>('stickers');
+  const [tab, setTab] = useState<'tables' | 'rings' | 'stickers'>('rings');
   const activeSticker = TABLE_STICKERS.find((s) => s.id === stats.selectedStickerId) ?? TABLE_STICKERS[0];
+  const totalRings = TOUR_ARENAS.length + SPECIAL_RINGS.length;
+
+  const allRings = [
+    ...SPECIAL_RINGS.map((r) => ({
+      id: r.id,
+      name: r.name,
+      badge: r.badge,
+      ringColor: r.ringColor,
+      ringGem: r.ringGem,
+      subtitle: r.source,
+      wins: 0,
+      owned: stats.rings.includes(r.id),
+    })),
+    ...TOUR_ARENAS.map((a) => ({
+      id: a.id,
+      name: a.ringName,
+      badge: a.ringBadge,
+      ringColor: a.ringColor,
+      ringGem: a.ringGem,
+      subtitle: `${a.name} · Win to earn`,
+      wins: stats.ringWinsByTour[a.id] ?? 0,
+      owned: stats.rings.includes(a.id),
+    })),
+  ];
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-2.5 sm:p-4">
-      <div className="w-full max-w-[860px] h-[90vh] max-h-[520px] rounded-2xl border border-emerald-400/35 bg-[#101827] text-white flex flex-col overflow-hidden shadow-2xl">
+      <div className="w-full max-w-[880px] h-[90vh] max-h-[530px] rounded-2xl border border-purple-400/45 bg-[#121024] text-white flex flex-col overflow-hidden shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-gradient-to-r from-[#0f2f24] via-[#17253e] to-[#0f2f24] border-b border-white/10 shrink-0">
-          <div className="flex items-center gap-2">
+        <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-gradient-to-r from-[#2c154a] via-[#1c2340] to-[#0f2f24] border-b border-white/10 shrink-0">
+          <div className="flex items-center gap-1.5 overflow-x-auto">
             <button
               type="button"
-              onClick={() => setTab('stickers')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold transition ${
-                tab === 'stickers'
-                  ? 'bg-amber-400 text-[#1e1202]'
+              onClick={() => setTab('rings')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold shrink-0 transition ${
+                tab === 'rings'
+                  ? 'bg-gradient-to-r from-purple-400 to-fuchsia-400 text-[#190524]'
                   : 'bg-white/10 text-white/75 hover:bg-white/15'
               }`}
             >
-              <Sparkles className="w-3.5 h-3.5" />
-              Table Stickers ({stats.unlockedStickerIds.length}/{TABLE_STICKERS.length})
+              <CircleDot className="w-3.5 h-3.5" />
+              Table Rings ({stats.rings.length}/{totalRings})
             </button>
             <button
               type="button"
               onClick={() => setTab('tables')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold transition ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold shrink-0 transition ${
                 tab === 'tables'
                   ? 'bg-emerald-400 text-[#04140d]'
                   : 'bg-white/10 text-white/75 hover:bg-white/15'
               }`}
             >
               <Layers className="w-3.5 h-3.5" />
-              Tables (1M / 5M / 10M)
+              Tables (Purple · 1M/5M/10M)
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('stickers')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold shrink-0 transition ${
+                tab === 'stickers'
+                  ? 'bg-amber-400 text-[#1e1202]'
+                  : 'bg-white/10 text-white/75 hover:bg-white/15'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              Stickers ({stats.unlockedStickerIds.length}/{TABLE_STICKERS.length})
             </button>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <span className="hidden sm:flex items-center gap-1 px-2 py-1 rounded-lg bg-black/45 text-[11px] font-mono font-black text-amber-300">
               <Coins className="w-3.5 h-3.5" /> {formatChips(stats.coins)}
             </span>
@@ -77,6 +116,84 @@ export const TableCollectionModal: React.FC<TableCollectionModalProps> = ({
 
         {/* Body */}
         <div className="flex-1 min-h-0 overflow-y-auto p-3.5">
+          {tab === 'rings' && (
+            <div className="flex flex-col gap-3">
+              <div className="rounded-xl bg-gradient-to-r from-purple-900/55 via-indigo-950/60 to-amber-900/35 border border-purple-300/35 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-black text-purple-100">
+                    Championship Table Rings
+                  </div>
+                  <div className="text-[10px] text-white/70">
+                    Equip any owned ring to display its metallic crest around your table center & profile badge!
+                  </div>
+                </div>
+                {stats.equippedRingId && (
+                  <button
+                    type="button"
+                    onClick={() => onEquipRing(null)}
+                    className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-bold shrink-0"
+                  >
+                    Hide Ring
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {allRings.map((ring) => {
+                  const equipped = stats.equippedRingId === ring.id;
+                  return (
+                    <div
+                      key={ring.id}
+                      className={`rounded-xl border p-2.5 flex flex-col items-center text-center gap-1.5 transition ${
+                        equipped
+                          ? 'bg-purple-500/20 border-amber-300 shadow-[0_0_16px_rgba(250,204,21,0.3)]'
+                          : ring.owned
+                          ? 'bg-white/[0.06] border-purple-300/25'
+                          : 'bg-white/[0.03] border-white/10'
+                      }`}
+                    >
+                      <TableRingBadge
+                        badge={ring.badge}
+                        ringColor={ring.ringColor}
+                        ringGem={ring.ringGem}
+                        size="lg"
+                        owned={ring.owned}
+                        equipped={equipped}
+                      />
+                      <div>
+                        <div className="text-xs font-extrabold leading-tight">{ring.name}</div>
+                        <div className="text-[9px] text-white/55 mt-0.5">{ring.subtitle}</div>
+                        {ring.wins > 0 && (
+                          <div className="text-[9px] font-mono text-amber-300 mt-0.5">
+                            {ring.wins} Table Win{ring.wins === 1 ? '' : 's'}
+                          </div>
+                        )}
+                      </div>
+                      {ring.owned ? (
+                        <button
+                          type="button"
+                          onClick={() => onEquipRing(ring.id)}
+                          className={`mt-auto w-full py-1.5 rounded-lg text-[10px] font-black flex items-center justify-center gap-1 active:scale-95 transition ${
+                            equipped
+                              ? 'bg-amber-400 text-[#1e1202]'
+                              : 'bg-purple-500/40 hover:bg-purple-500/65 text-white'
+                          }`}
+                        >
+                          {equipped && <Check className="w-3 h-3" />}
+                          {equipped ? 'Equipped' : 'Equip Ring'}
+                        </button>
+                      ) : (
+                        <span className="mt-auto w-full py-1.5 rounded-lg text-[10px] font-black bg-white/5 text-white/40 flex items-center justify-center gap-1">
+                          <Lock className="w-3 h-3" /> Locked
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {tab === 'stickers' && (
             <div className="flex flex-col gap-3">
               {/* Live Mini Table Cloth Preview */}
@@ -87,7 +204,7 @@ export const TableCollectionModal: React.FC<TableCollectionModalProps> = ({
                   background: `radial-gradient(circle at center, ${TABLE_THEMES[settings.tableTheme].feltCenter}, ${TABLE_THEMES[settings.tableTheme].feltEdge})`,
                 }}
               >
-                <div className="w-16 h-16 rounded-full border border-white/30 bg-black/15 flex flex-col items-center justify-center opacity-70">
+                <div className="w-16 h-16 rounded-full border border-white/30 bg-black/15 flex flex-col items-center justify-center opacity-75">
                   <span className="text-2xl leading-none">{activeSticker.emoji}</span>
                   <span className="text-[8px] font-black uppercase tracking-wider text-white/90 mt-0.5">
                     {activeSticker.id === 'none' ? 'CLEAN' : activeSticker.name.split(' ')[0]}
@@ -160,8 +277,8 @@ export const TableCollectionModal: React.FC<TableCollectionModalProps> = ({
 
           {tab === 'tables' && (
             <div className="flex flex-col gap-3">
-              {/* Cloth Theme Selector */}
-              <div className="grid grid-cols-3 gap-2">
+              {/* Cloth Theme Selector — all 4 themes including Royal Purple */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {(Object.keys(TABLE_THEMES) as TableThemeId[]).map((tid) => {
                   const t = TABLE_THEMES[tid];
                   const active = settings.tableTheme === tid;
@@ -171,13 +288,13 @@ export const TableCollectionModal: React.FC<TableCollectionModalProps> = ({
                       type="button"
                       onClick={() => onSelectTheme(tid)}
                       className={`rounded-xl border p-2 flex flex-col items-center gap-1.5 transition active:scale-95 ${
-                        active ? 'border-emerald-400 bg-emerald-500/15' : 'border-white/10 bg-white/[0.04]'
+                        active ? 'border-purple-300 bg-purple-500/20 shadow-[0_0_12px_rgba(168,85,247,0.35)]' : 'border-white/10 bg-white/[0.04]'
                       }`}
                     >
                       <div
                         className="w-full h-10 rounded-lg border-4"
                         style={{
-                          borderColor: t.railWoodOuter,
+                          borderColor: tid === 'royal_purple' ? '#CBD5E1' : t.railWoodOuter,
                           background: `radial-gradient(circle, ${t.feltCenter}, ${t.feltEdge})`,
                         }}
                       />
@@ -195,20 +312,25 @@ export const TableCollectionModal: React.FC<TableCollectionModalProps> = ({
                   const entry = stats.customEntryFeeByTour[arena.id] ?? arena.entryFee;
                   const prize = entry * 2;
                   const canAfford = stats.coins >= entry;
+                  const hasRing = stats.rings.includes(arena.id);
                   return (
                     <div
                       key={arena.id}
                       className="rounded-2xl border-2 border-white/25 p-3 flex flex-col justify-between gap-2 shadow-lg"
                       style={{ background: `linear-gradient(155deg, ${arena.cardFrom}, ${arena.cardTo})` }}
                     >
-                      <div>
-                        <div className="flex items-center justify-between">
-                          <span className="font-['Outfit'] text-base font-black">{arena.name}</span>
-                          <span className="px-1.5 py-0.5 rounded bg-black/40 text-[9px] font-black text-amber-300">
-                            {arena.aiDifficulty.toUpperCase()}
-                          </span>
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <span className="font-['Outfit'] text-base font-black block">{arena.name}</span>
+                          <div className="text-[10px] text-white/80">{arena.subtitle}</div>
                         </div>
-                        <div className="text-[10px] text-white/80">{arena.subtitle}</div>
+                        <TableRingBadge
+                          badge={arena.ringBadge}
+                          ringColor={arena.ringColor}
+                          ringGem={arena.ringGem}
+                          size="sm"
+                          owned={hasRing}
+                        />
                       </div>
                       <div className="rounded-xl bg-black/30 p-2 text-center border border-white/10">
                         <div className="text-[9px] uppercase text-white/70">Prize Pool</div>

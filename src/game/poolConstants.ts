@@ -120,6 +120,21 @@ export interface TableThemeConfig {
 }
 
 export const TABLE_THEMES: Record<TableThemeId, TableThemeConfig> = {
+  royal_purple: {
+    id: 'royal_purple',
+    label: 'Royal Purple',
+    feltBase: '#6A3F93',
+    feltCenter: '#8E5CC2',
+    feltEdge: '#442068',
+    cushionColor: '#4B2372',
+    railWoodOuter: '#2A1242',
+    railWoodInner: '#6D34A8',
+    railGrain: 'rgba(20,5,35,0.28)',
+    trimGold: '#94A3B8',
+    trimHighlight: '#F1F5F9',
+    bgOuter: '#141E36',
+    bgInner: '#1E2D4D',
+  },
   tour_blue: {
     id: 'tour_blue',
     label: 'Pro Blue',
@@ -170,7 +185,7 @@ export const TABLE_THEMES: Record<TableThemeId, TableThemeConfig> = {
 export const DEFAULT_GAME_SETTINGS: GameSettings = {
   mode: 'vs_ai',
   aiDifficulty: 'medium',
-  tableTheme: 'tour_blue',
+  tableTheme: 'royal_purple',
   graphicsQuality: 'balanced',
   ballSpeed: 'normal',
   cuePowerPercent: 100,

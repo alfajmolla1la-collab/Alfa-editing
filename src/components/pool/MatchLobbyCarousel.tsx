@@ -5,6 +5,7 @@ import { BALL_SPEED_CONFIGS } from '../../game/poolConstants';
 import { TOUR_ARENAS } from '../../game/tourCatalog';
 import { formatChips } from '../../services/poolStorage';
 import { LobbyTopBar } from './LobbyTopBar';
+import { TableRingBadge } from './TableRingBadge';
 
 interface MatchLobbyCarouselProps {
   stats: PlayerStats;
@@ -127,17 +128,14 @@ export const MatchLobbyCarousel: React.FC<MatchLobbyCarouselProps> = ({
                   </h3>
                   <div className="text-[10px] font-semibold text-white/80">{arena.subtitle}</div>
                 </div>
-                <div
-                  className="w-11 h-11 rounded-full shrink-0 border-4 flex items-center justify-center shadow-lg"
-                  style={{
-                    borderColor: arena.ringColor,
-                    background: `radial-gradient(circle at 35% 30%, ${arena.ringGem}, #09090b 85%)`,
-                  }}
-                >
-                  <span className="text-[9px] font-black text-white drop-shadow">
-                    {arena.ringBadge}
-                  </span>
-                </div>
+                <TableRingBadge
+                  badge={arena.ringBadge}
+                  ringColor={arena.ringColor}
+                  ringGem={arena.ringGem}
+                  size="md"
+                  owned={hasRing}
+                  equipped={stats.equippedRingId === arena.id}
+                />
               </div>
 
               {/* Trophy progress bar */}

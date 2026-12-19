@@ -19,12 +19,14 @@ import {
 import { GameSettings, PlayerStats } from '../../types/pool';
 import {
   AVATAR_OPTIONS,
+  SPECIAL_RINGS,
   TOUR_ARENAS,
   TROPHY_MILESTONES,
   xpRequiredForLevel,
 } from '../../game/tourCatalog';
 import { computeGlobalCollectionPower, CUE_CATALOG, getCueById } from '../../game/cueCatalog';
 import { exportProgressJson, formatChips, parseImportedProgress } from '../../services/poolStorage';
+import { TableRingBadge } from './TableRingBadge';
 
 interface ProfileTrophyScreenProps {
   stats: PlayerStats;
@@ -36,6 +38,7 @@ interface ProfileTrophyScreenProps {
   onSelectAvatar: (avatarId: string) => void;
   onClaimMilestone: (trophiesRequired: number) => void;
   onImportProgress?: (stats: PlayerStats, settings?: Partial<GameSettings>) => void;
+  onEquipRing?: (ringId: string | null) => void;
 }
 
 export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
@@ -48,6 +51,7 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
   onSelectAvatar,
   onClaimMilestone,
   onImportProgress,
+  onEquipRing,
 }) => {
   const [tab, setTab] = useState<'profile' | 'trophy_road'>('profile');
   const [copiedUid, setCopiedUid] = useState(false);
@@ -426,34 +430,53 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
                 )}
               </div>
 
-              {/* Championship Ring Collection */}
-              <div className="rounded-xl bg-[#272746] border border-white/10 p-3">
+              {/* Championship Table Ring Collection */}
+              <div className="rounded-xl bg-[#272746] border border-purple-400/25 p-3">
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-extrabold">Championship Rings</span>
+                  <span className="text-xs font-extrabold">Championship Table Rings (Tap to Equip)</span>
                   <span className="text-[10px] font-mono text-amber-300">
-                    {stats.rings.length}/{TOUR_ARENAS.length} Owned
+                    {stats.rings.length}/{TOUR_ARENAS.length + SPECIAL_RINGS.length} Owned
                   </span>
                 </div>
-                <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
-                  {TOUR_ARENAS.map((a) => {
-                    const owned = stats.rings.includes(a.id);
+                <div className="flex items-center gap-3 overflow-x-auto pb-1.5 pt-1">
+                  {[
+                    ...SPECIAL_RINGS.map((r) => ({
+                      id: r.id,
+                      name: r.name.replace(' Ring', ''),
+                      badge: r.badge,
+                      ringColor: r.ringColor,
+                      ringGem: r.ringGem,
+                    })),
+                    ...TOUR_ARENAS.map((a) => ({
+                      id: a.id,
+                      name: a.ringName.replace(' Ring', ''),
+                      badge: a.ringBadge,
+                      ringColor: a.ringColor,
+                      ringGem: a.ringGem,
+                    })),
+                  ].map((r) => {
+                    const owned = stats.rings.includes(r.id);
+                    const equipped = stats.equippedRingId === r.id;
                     return (
-                      <div key={a.id} className="flex flex-col items-center shrink-0">
-                        <div
-                          className={`w-12 h-12 rounded-full border-4 flex items-center justify-center shadow-lg transition ${
-                            owned ? 'opacity-100 scale-100' : 'opacity-30 grayscale'
-                          }`}
-                          style={{
-                            borderColor: a.ringColor,
-                            background: `radial-gradient(circle at 35% 30%, ${a.ringGem}, #09090b 85%)`,
-                          }}
-                        >
-                          <span className="text-[9px] font-black text-white">{a.ringBadge}</span>
-                        </div>
-                        <span className="text-[8px] font-bold text-white/75 mt-1 truncate max-w-[54px]">
-                          {a.ringName.replace(' Ring', '')}
+                      <button
+                        key={r.id}
+                        type="button"
+                        disabled={!owned || !onEquipRing}
+                        onClick={() => onEquipRing?.(equipped ? null : r.id)}
+                        className="flex flex-col items-center shrink-0 active:scale-95 transition disabled:cursor-default"
+                      >
+                        <TableRingBadge
+                          badge={r.badge}
+                          ringColor={r.ringColor}
+                          ringGem={r.ringGem}
+                          size="md"
+                          owned={owned}
+                          equipped={equipped}
+                        />
+                        <span className={`text-[8px] font-bold mt-1 truncate max-w-[58px] ${equipped ? 'text-amber-300' : 'text-white/75'}`}>
+                          {equipped ? 'Equipped' : r.name}
                         </span>
-                      </div>
+                      </button>
                     );
                   })}
                 </div>

@@ -22,7 +22,7 @@ export type GameMode = 'vs_ai' | 'local_2p' | 'practice' | 'offline';
 
 export type AiDifficulty = 'easy' | 'medium' | 'hard';
 
-export type TableThemeId = 'emerald' | 'tour_blue' | 'obsidian';
+export type TableThemeId = 'royal_purple' | 'emerald' | 'tour_blue' | 'obsidian';
 
 export type GraphicsQuality = 'high' | 'balanced' | 'fallback';
 
@@ -217,7 +217,9 @@ export interface PlayerStats {
   uid: string;
   sid: string;
   avatarId: string;
-  rings: string[]; // tour IDs won
+  rings: string[]; // tour IDs or special ring IDs won
+  equippedRingId: string | null;
+  ringWinsByTour: Record<string, number>;
   tourTrophies: Record<string, number>;
   equippedCueId: string;
   cueLevels: Record<string, number>; // cueId -> level (1..maxLevel)

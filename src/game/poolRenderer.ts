@@ -39,6 +39,7 @@ export interface RenderOptions {
   cueDesign?: CueDesign;
   aimLengthMult?: number;
   stickerId?: string;
+  equippedRingColor?: string | null;
   timeSec?: number;
 }
 
@@ -165,6 +166,73 @@ export class PoolTableRenderer {
     ctx.lineWidth = 3;
     ctx.stroke();
 
+    // Ornate Gothic silver-chrome chains & purple jewels for Royal Purple table (cached once for 60 FPS!)
+    if (themeId === 'royal_purple') {
+      const drawChainLink = (lx: number, ly: number, horizontal: boolean) => {
+        ctx.save();
+        ctx.translate(lx, ly);
+        if (!horizontal) ctx.rotate(Math.PI / 2);
+        // Dark metallic base shadow
+        ctx.strokeStyle = 'rgba(10,4,18,0.85)';
+        ctx.lineWidth = 7.5;
+        this.roundRect(ctx, -18, -6.5, 36, 13, 6);
+        ctx.stroke();
+        // Silver chrome link ring
+        ctx.strokeStyle = '#DCE4EE';
+        ctx.lineWidth = 3.8;
+        this.roundRect(ctx, -18, -6.5, 36, 13, 6);
+        ctx.stroke();
+        // Violet inner accent rivet
+        ctx.fillStyle = '#9333EA';
+        ctx.beginPath();
+        ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#F5D0FE';
+        ctx.beginPath();
+        ctx.arc(-0.8, -0.8, 1.1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      };
+
+      const drawPurpleJewel = (jx: number, jy: number) => {
+        ctx.save();
+        ctx.translate(jx, jy);
+        ctx.fillStyle = '#1E1B4B';
+        this.drawDiamond(ctx, 0, 0, 8.2);
+        ctx.fillStyle = '#E2E8F0';
+        this.drawDiamond(ctx, 0, 0, 6.8);
+        ctx.fillStyle = '#A855F7';
+        this.drawDiamond(ctx, 0, 0, 5.1);
+        ctx.fillStyle = '#FAF5FF';
+        this.drawDiamond(ctx, -1.2, -1.2, 1.8);
+        ctx.restore();
+      };
+
+      // Top & bottom rail chain spans (left and right of center pocket)
+      const topY = R * 0.43;
+      const botY = LOGICAL_TOTAL_H - R * 0.43;
+      for (const sx of [125, 225, 325, 420, 664, 759, 859, 959]) {
+        drawChainLink(sx, topY, true);
+        drawChainLink(sx, botY, true);
+      }
+      for (const jx of [175, 275, 375, 709, 809, 909]) {
+        drawPurpleJewel(jx, topY);
+        drawPurpleJewel(jx, botY);
+      }
+
+      // Left & right rail chain spans
+      const leftX = R * 0.43;
+      const rightX = LOGICAL_TOTAL_W - R * 0.43;
+      for (const sy of [130, 292, 454]) {
+        drawChainLink(leftX, sy, false);
+        drawChainLink(rightX, sy, false);
+      }
+      for (const jy of [211, 373]) {
+        drawPurpleJewel(leftX, jy);
+        drawPurpleJewel(rightX, jy);
+      }
+    }
+
     // Felt playing bed + rubber cushion bevel
     ctx.save();
     ctx.translate(R, R);
@@ -271,6 +339,41 @@ export class PoolTableRenderer {
     ctx.arc(TABLE_W / 2, TABLE_H / 2, 46, 0, Math.PI * 2);
     ctx.stroke();
 
+    // Gothic Top Hat 8-Ball watermark on Royal Purple table felt
+    if (themeId === 'royal_purple') {
+      ctx.save();
+      ctx.translate(TABLE_W * 0.5, TABLE_H * 0.5);
+      ctx.globalAlpha = 0.22;
+      ctx.fillStyle = '#2B0D47';
+      // 8-ball silhouette body
+      ctx.beginPath();
+      ctx.arc(0, 22, 62, 0, Math.PI * 2);
+      ctx.fill();
+      // Top hat brim
+      ctx.beginPath();
+      ctx.ellipse(2, -32, 74, 15, -0.18, 0, Math.PI * 2);
+      ctx.fill();
+      // Top hat crown
+      ctx.save();
+      ctx.rotate(-0.18);
+      this.roundRect(ctx, -40, -106, 80, 74, 12);
+      ctx.fill();
+      ctx.fillStyle = '#581C87';
+      ctx.fillRect(-40, -52, 80, 14);
+      ctx.restore();
+      // White inner 8 circle
+      ctx.fillStyle = '#C4B5FD';
+      ctx.beginPath();
+      ctx.arc(16, 30, 24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#2B0D47';
+      ctx.font = '900 30px Outfit, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('8', 16, 32);
+      ctx.restore();
+    }
+
     // Sculpted dark leather pockets with beveled inner rim
     for (const p of POCKETS) {
       ctx.beginPath();
@@ -294,19 +397,21 @@ export class PoolTableRenderer {
 
     ctx.restore();
 
-    // Aligned pearl diamond aiming sights along wooden rails
-    ctx.fillStyle = '#F5EFE0';
-    const sightOffsetsX = [1, 2, 3, 5, 6, 7];
-    for (const idx of sightOffsetsX) {
-      const sx = R + (TABLE_W / 8) * idx;
-      this.drawDiamond(ctx, sx, R * 0.43, 3.8);
-      this.drawDiamond(ctx, sx, LOGICAL_TOTAL_H - R * 0.43, 3.8);
-    }
-    const sightOffsetsY = [1, 2, 3];
-    for (const idx of sightOffsetsY) {
-      const sy = R + (TABLE_H / 4) * idx;
-      this.drawDiamond(ctx, R * 0.43, sy, 3.8);
-      this.drawDiamond(ctx, LOGICAL_TOTAL_W - R * 0.43, sy, 3.8);
+    // Aligned pearl diamond aiming sights along wooden rails (skip on royal_purple since chains/jewels are there)
+    if (themeId !== 'royal_purple') {
+      ctx.fillStyle = '#F5EFE0';
+      const sightOffsetsX = [1, 2, 3, 5, 6, 7];
+      for (const idx of sightOffsetsX) {
+        const sx = R + (TABLE_W / 8) * idx;
+        this.drawDiamond(ctx, sx, R * 0.43, 3.8);
+        this.drawDiamond(ctx, sx, LOGICAL_TOTAL_H - R * 0.43, 3.8);
+      }
+      const sightOffsetsY = [1, 2, 3];
+      for (const idx of sightOffsetsY) {
+        const sy = R + (TABLE_H / 4) * idx;
+        this.drawDiamond(ctx, R * 0.43, sy, 3.8);
+        this.drawDiamond(ctx, LOGICAL_TOTAL_W - R * 0.43, sy, 3.8);
+      }
     }
 
     this.tableCacheCanvas = canvas;
@@ -362,9 +467,36 @@ export class PoolTableRenderer {
     // 1. Draw cached table surface
     ctx.drawImage(cache, 0, 0);
 
+    // Subtle metallic right-side ball return rail accent on Royal Purple table
+    if (opts.themeId === 'royal_purple') {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(203,213,225,0.48)';
+      ctx.lineWidth = 4;
+      this.roundRect(ctx, LOGICAL_TOTAL_W - 2, 118, 22, 310, 11);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // Enter playing surface coordinate space
     ctx.save();
     ctx.translate(RAIL_THICKNESS, RAIL_THICKNESS);
+
+    // Subtle equipped Table Ring crest ring stamped around center felt
+    if (opts.equippedRingColor) {
+      ctx.save();
+      ctx.strokeStyle = opts.equippedRingColor;
+      ctx.globalAlpha = 0.22;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(TABLE_W * 0.5, TABLE_H * 0.5, 112, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.arc(TABLE_W * 0.5, TABLE_H * 0.5, 122, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // Decorative Table Sticker printed subtly into the felt (never blocks gameplay!)
     if (opts.stickerId && opts.stickerId !== 'none') {

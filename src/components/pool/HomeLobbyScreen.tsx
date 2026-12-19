@@ -201,10 +201,10 @@ export const HomeLobbyScreen: React.FC<HomeLobbyScreenProps> = ({
               {getStickerById(stats.selectedStickerId).emoji}
             </span>
             <span className="font-['Outfit'] text-[11px] sm:text-sm font-black leading-tight text-center text-white drop-shadow">
-              Tables & Stickers
+              Tables & Rings
             </span>
             <span className="text-[8px] sm:text-[10px] font-bold text-amber-200 mt-0.5">
-              {stats.unlockedStickerIds.length} Decals
+              {stats.rings.length} Rings · {stats.unlockedStickerIds.length} Decals
             </span>
           </button>
 

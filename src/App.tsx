@@ -53,6 +53,7 @@ import {
   POOL_PASS_MAX_XP,
   POOL_PASS_PREMIUM_COST_CASH,
   SEASON_PASS_TIERS,
+  SPECIAL_RINGS,
   TOUR_ARENAS,
   TROPHY_MILESTONES,
   xpRequiredForLevel,
@@ -627,14 +628,18 @@ export function App() {
           let nextTrophies = Math.max(0, s.trophies + trophiesDelta);
           let nextTourTrophies = { ...s.tourTrophies };
           let nextRings = [...s.rings];
+          let nextRingWins = { ...s.ringWinsByTour };
           let nextChests = s.chests.map((c) => ({ ...c }));
 
           if (tour && !isPractice) {
             const curTourT = Math.max(0, (nextTourTrophies[tour.id] ?? 0) + trophiesDelta);
             nextTourTrophies[tour.id] = curTourT;
-            if (isHumanWin && curTourT >= tour.trophyTarget && !nextRings.includes(tour.id)) {
-              nextRings.push(tour.id);
-              ringEarnedName = tour.ringName;
+            if (isHumanWin) {
+              nextRingWins[tour.id] = (nextRingWins[tour.id] ?? 0) + 1;
+              if (!nextRings.includes(tour.id)) {
+                nextRings.push(tour.id);
+                ringEarnedName = tour.ringName;
+              }
             }
           }
 
@@ -678,6 +683,7 @@ export function App() {
             winChips: isHumanWin && !isPractice ? s.winChips + Math.max(0, coinsDelta) : s.winChips,
             tourTrophies: nextTourTrophies,
             rings: nextRings,
+            ringWinsByTour: nextRingWins,
             chests: nextChests,
             matchesPlayed: isPractice ? s.matchesPlayed : s.matchesPlayed + 1,
             wins: isPractice ? s.wins : s.wins + (isHumanWin ? 1 : 0),
@@ -1066,6 +1072,13 @@ export function App() {
           const cueLevel = statsRef.current.cueLevels[cueDesign.id] ?? 1;
           const cueEff = getEffectiveCueStats(cueDesign, cueLevel);
 
+          const eqId = statsRef.current.equippedRingId;
+          const eqRingColor = eqId
+            ? SPECIAL_RINGS.find((r) => r.id === eqId)?.ringColor ??
+              TOUR_ARENAS.find((a) => a.id === eqId)?.ringColor ??
+              null
+            : null;
+
           const transform = renderer.render(ctx, vw, vh, {
             balls: snap.balls,
             themeId: cfg.tableTheme,
@@ -1083,6 +1096,7 @@ export function App() {
             cueDesign,
             aimLengthMult: activePlayer.isAi ? 1 : cueEff.aimLengthMult,
             stickerId: statsRef.current.selectedStickerId,
+            equippedRingColor: eqRingColor,
             timeSec: now / 1000,
           });
           renderTransformRef.current = transform;
@@ -1232,9 +1246,19 @@ export function App() {
         ...(tier.premiumStickerId
           ? { unlockedStickerIds: Array.from(new Set([...prev.unlockedStickerIds, tier.premiumStickerId])) }
           : {}),
+        ...(tier.premiumRingId
+          ? {
+              rings: Array.from(new Set([...prev.rings, tier.premiumRingId])),
+              equippedRingId: tier.premiumRingId,
+            }
+          : {}),
       }));
       poolAudio.playWinFanfare();
-      showToast(`Pool Pass Tier ${tierNum} Premium Claimed!`);
+      showToast(
+        tier.premiumRingId
+          ? `Pool Pass Tier ${tierNum}: Unlocked & Equipped Table Ring!`
+          : `Pool Pass Tier ${tierNum} Premium Claimed!`
+      );
     }
   };
 
@@ -1345,9 +1369,17 @@ export function App() {
   };
 
   const toggleTableFelt = () => {
-    const next: TableThemeId = settings.tableTheme === 'tour_blue' ? 'emerald' : 'tour_blue';
+    const order: TableThemeId[] = ['royal_purple', 'tour_blue', 'emerald'];
+    const idx = order.indexOf(settings.tableTheme);
+    const next = order[(idx + 1) % order.length];
     updateSettings({ tableTheme: next });
-    showToast(next === 'tour_blue' ? 'Table: Pro Blue' : 'Table: Classic Green');
+    showToast(
+      next === 'royal_purple'
+        ? 'Table: Royal Purple'
+        : next === 'tour_blue'
+        ? 'Table: Pro Blue'
+        : 'Table: Classic Green'
+    );
   };
 
   return (
@@ -1420,6 +1452,10 @@ export function App() {
             if (importedSettings) updateSettings(importedSettings);
             showToast('Progress restored from device backup!');
           }}
+          onEquipRing={(ringId) => {
+            commitStats((prev) => ({ ...prev, equippedRingId: ringId }));
+            showToast(ringId ? 'Table Ring equipped!' : 'Table Ring hidden');
+          }}
         />
       )}
 
@@ -1462,13 +1498,19 @@ export function App() {
                   className="w-3 h-3 rounded-full border border-white/60 shadow-inner shrink-0"
                   style={{
                     background:
-                      settings.tableTheme === 'tour_blue'
+                      settings.tableTheme === 'royal_purple'
+                        ? 'linear-gradient(135deg, #8E5CC2 0%, #442068 100%)'
+                        : settings.tableTheme === 'tour_blue'
                         ? 'linear-gradient(135deg, #2788b5 0%, #165e83 100%)'
                         : 'linear-gradient(135deg, #1b9158 0%, #0d5a34 100%)',
                   }}
                 />
                 <span className="hidden md:inline">
-                  {settings.tableTheme === 'tour_blue' ? 'Blue' : 'Green'}
+                  {settings.tableTheme === 'royal_purple'
+                    ? 'Purple'
+                    : settings.tableTheme === 'tour_blue'
+                    ? 'Blue'
+                    : 'Green'}
                 </span>
               </button>
             </div>
@@ -1874,6 +1916,10 @@ export function App() {
             }));
             poolAudio.playWinFanfare();
             showToast(`Unlocked & Applied ${st.name}!`);
+          }}
+          onEquipRing={(ringId) => {
+            commitStats((prev) => ({ ...prev, equippedRingId: ringId }));
+            showToast(ringId ? 'Table Ring equipped!' : 'Table Ring hidden');
           }}
           onPlayArena={handleSelectArena}
         />
