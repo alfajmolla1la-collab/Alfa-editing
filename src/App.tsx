@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Menu, Volume2, VolumeX, Gauge, Minus, Plus, RotateCw, X } from 'lucide-react';
+import { Menu, Volume2, VolumeX, Gauge, Minus, Plus, RotateCw, X, AlertTriangle, RefreshCw } from 'lucide-react';
 import {
   AppScreen,
   BallGroup,
@@ -24,6 +24,7 @@ import {
   HEAD_STRING_X,
   RAIL_THICKNESS,
   TABLE_H,
+  TABLE_THEMES,
   TABLE_W,
   createInitialRack,
 } from './game/poolConstants';
@@ -62,13 +63,19 @@ import {
 } from './game/tourCatalog';
 import { TableStickerDef } from './game/stickerCatalog';
 import {
+  clearPendingEscrow,
   formatChips,
   loadPoolSettings,
   loadPoolStats,
+  recordPendingEscrow,
   savePoolSettings,
   savePoolStats,
 } from './services/poolStorage';
-import { LocalOfflineTransport } from './services/multiplayerAdapter';
+import {
+  LocalOfflineTransport,
+  OnlineMatchStartPayload,
+  WebSocketMatchTransport,
+} from './services/multiplayerAdapter';
 import { SpinControlPopover } from './components/pool/SpinControlPopover';
 import { PauseSettingsModal } from './components/pool/PauseSettingsModal';
 import { GameOverModal } from './components/pool/GameOverModal';
@@ -80,6 +87,7 @@ import { ShopModal } from './components/pool/ShopModal';
 import { HubTab, MissionsRewardsModal } from './components/pool/MissionsRewardsModal';
 import { SpecialMinigamesModal } from './components/pool/SpecialMinigamesModal';
 import { TableCollectionModal } from './components/pool/TableCollectionModal';
+import { MatchStartModal, MatchStartPhase } from './components/pool/MatchStartModal';
 
 function makeInitials(name: string, fallback: string): string {
   const clean = name.trim();
@@ -99,18 +107,40 @@ function addXpAndLevelUp(stats: PlayerStats, gainXp: number): PlayerStats {
   return { ...stats, xp, level };
 }
 
+function validateFreshMatch(snap: MatchSnapshot): string | null {
+  if (!snap || !Array.isArray(snap.balls) || snap.balls.length !== 16) {
+    return 'Table rack failed to initialize (expected 16 balls).';
+  }
+  const seen = new Set<number>();
+  let hasLiveCue = false;
+  for (const b of snap.balls) {
+    if (seen.has(b.id) || b.id < 0 || b.id > 15) {
+      return 'Invalid ball layout detected during match start.';
+    }
+    seen.add(b.id);
+    if (!Number.isFinite(b.x) || !Number.isFinite(b.y) || !Number.isFinite(b.vx) || !Number.isFinite(b.vy)) {
+      return 'Corrupted ball coordinates detected during match start.';
+    }
+    if (b.id === 0 && !b.pocketed) hasLiveCue = true;
+  }
+  if (!hasLiveCue) return 'Cue ball missing during match start.';
+  return null;
+}
+
 function createFreshMatch(
   settings: GameSettings,
   opts?: {
     mode?: GameMode;
     tour?: TourArena | null;
     speedOverride?: BallSpeedMode;
+    onlineMatch?: OnlineMatchStartPayload | null;
   }
 ): MatchSnapshot {
   const mode = opts?.mode ?? settings.mode;
   const tour = opts?.tour ?? null;
-  const isAiMode = mode === 'vs_ai' || mode === 'offline';
-  const isPractice = mode === 'practice';
+  const online = opts?.onlineMatch ?? null;
+  const isAiMode = !online && (mode === 'vs_ai' || mode === 'offline');
+  const isPractice = !online && mode === 'practice';
   const p1Name = settings.player1Name.trim() || 'Alfaj';
   const diffLabel = (tour?.aiDifficulty ?? settings.aiDifficulty).toUpperCase();
   const p2Name = isPractice
@@ -121,25 +151,44 @@ function createFreshMatch(
     ? `8 Ball King AI (${diffLabel})`
     : settings.player2Name.trim() || 'Player 2';
 
+  const players: MatchSnapshot['players'] = online
+    ? [
+        {
+          name: online.players.find((p) => p.seat === 0)?.playerName || p1Name,
+          group: null,
+          avatarColor: '#10B981',
+          initials: makeInitials(online.players.find((p) => p.seat === 0)?.playerName || p1Name, 'P1'),
+          isAi: false,
+        },
+        {
+          name: online.players.find((p) => p.seat === 1)?.playerName || 'Opponent',
+          group: null,
+          avatarColor: '#3B82F6',
+          initials: makeInitials(online.players.find((p) => p.seat === 1)?.playerName || 'Opponent', 'P2'),
+          isAi: false,
+        },
+      ]
+    : [
+        {
+          name: p1Name,
+          group: null,
+          avatarColor: '#10B981',
+          initials: makeInitials(p1Name, 'P1'),
+          isAi: false,
+        },
+        {
+          name: p2Name,
+          group: null,
+          avatarColor: isAiMode ? '#EF4444' : '#3B82F6',
+          initials: isAiMode ? 'AI' : isPractice ? 'PR' : makeInitials(p2Name, 'P2'),
+          isAi: isAiMode,
+        },
+      ];
+
   return {
     balls: createInitialRack(),
     currentPlayer: 0,
-    players: [
-      {
-        name: p1Name,
-        group: null,
-        avatarColor: '#10B981',
-        initials: makeInitials(p1Name, 'P1'),
-        isAi: false,
-      },
-      {
-        name: p2Name,
-        group: null,
-        avatarColor: isAiMode ? '#EF4444' : '#3B82F6',
-        initials: isAiMode ? 'AI' : isPractice ? 'PR' : makeInitials(p2Name, 'P2'),
-        isAi: isAiMode,
-      },
-    ],
+    players,
     tableOpen: true,
     isBreakShot: true,
     ballInHand: true,
@@ -148,17 +197,21 @@ function createFreshMatch(
     shotsTaken: 0,
     foulsCommitted: 0,
     pocketedCount: [0, 0],
-    bannerMessage: isPractice
+    bannerMessage: online
+      ? online.seat === 0
+        ? 'Live Match Started · You break first!'
+        : `Live Match Started · Waiting for ${players[0].name} to break`
+      : isPractice
       ? 'Practice Mode · Drag felt to aim, pull left bar to shoot'
       : tour
       ? `${tour.name} · Prize ${formatChips(tour.prize)} Coins`
       : 'Break Shot · Place cue ball or pull left bar to break',
-    bannerTone: 'info',
+    bannerTone: online ? 'good' : 'info',
     gameOver: null,
-    entryFee: tour?.entryFee ?? 0,
-    prizeCoins: tour?.prize ?? (isAiMode ? 2000 : 0),
-    tourId: tour?.id ?? null,
-    matchId: `m-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    entryFee: online?.entryFee ?? tour?.entryFee ?? 0,
+    prizeCoins: online?.prize ?? tour?.prize ?? (isAiMode ? 2000 : 0),
+    tourId: tour?.id ?? online?.tableId ?? null,
+    matchId: online?.roomId ?? `m-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     speedOverride: opts?.speedOverride,
   };
 }
@@ -261,7 +314,18 @@ export function App() {
   const [powerUi, setPowerUi] = useState(0);
   const [isChargingPower, setIsChargingPower] = useState(false);
   const [ballsMovingUi, setBallsMovingUi] = useState(false);
-  const [matchmakingArena, setMatchmakingArena] = useState<TourArena | null>(null);
+  const [isStartingMatch, setIsStartingMatch] = useState(false);
+  const [matchStartState, setMatchStartState] = useState<{
+    arena: TourArena;
+    phase: MatchStartPhase;
+    statusText: string;
+    elapsedSec: number;
+    isOnline: boolean;
+    opponentLabel?: string;
+    opponentBadge?: string;
+  } | null>(null);
+  const [renderError, setRenderError] = useState<string | null>(null);
+  const [onlineStatusNote, setOnlineStatusNote] = useState<string | null>(null);
   const [isPortraitMobile, setIsPortraitMobile] = useState(() =>
     typeof window !== 'undefined' ? window.innerHeight > window.innerWidth && window.innerWidth < 768 : false
   );
@@ -270,6 +334,14 @@ export function App() {
   const canvasWrapRef = useRef<HTMLDivElement>(null);
   const rendererRef = useRef<PoolTableRenderer | null>(null);
   const transportRef = useRef<LocalOfflineTransport>(new LocalOfflineTransport());
+  const wsTransportRef = useRef<WebSocketMatchTransport | null>(null);
+  const isStartingMatchRef = useRef<boolean>(false);
+  const matchStartTimerRef = useRef<number | null>(null);
+  const matchWaitIntervalRef = useRef<number | null>(null);
+  const onlineRoomIdRef = useRef<string | null>(null);
+  const onlineSeatRef = useRef<0 | 1 | null>(null);
+  const activeEscrowRef = useRef<{ matchId: string; entryFee: number; committed: boolean } | null>(null);
+  const renderFallbackTriedRef = useRef<boolean>(false);
 
   const screenRef = useRef<AppScreen>(screen);
   const settingsRef = useRef<GameSettings>(settings);
@@ -426,121 +498,459 @@ export function App() {
     };
   }, []);
 
+  const clearMatchTimers = useCallback(() => {
+    if (matchStartTimerRef.current) {
+      window.clearTimeout(matchStartTimerRef.current);
+      matchStartTimerRef.current = null;
+    }
+    if (matchWaitIntervalRef.current) {
+      window.clearInterval(matchWaitIntervalRef.current);
+      matchWaitIntervalRef.current = null;
+    }
+  }, []);
+
+  const refundActiveEscrow = useCallback(
+    (reason?: string) => {
+      const escrow = activeEscrowRef.current;
+      if (!escrow || escrow.committed || escrow.entryFee <= 0) return;
+      activeEscrowRef.current = null;
+      clearPendingEscrow(escrow.matchId);
+      commitStats((prev) => ({
+        ...prev,
+        coins: prev.coins + escrow.entryFee,
+      }));
+      if (reason) showToast(reason);
+    },
+    [commitStats, showToast]
+  );
+
+  const commitActiveEscrow = useCallback(() => {
+    const escrow = activeEscrowRef.current;
+    if (!escrow || escrow.committed) return;
+    escrow.committed = true;
+    clearPendingEscrow(escrow.matchId);
+  }, []);
+
+  const disconnectOnlineRoom = useCallback(() => {
+    if (wsTransportRef.current) {
+      wsTransportRef.current.disconnect();
+      wsTransportRef.current = null;
+    }
+    onlineRoomIdRef.current = null;
+    onlineSeatRef.current = null;
+    setOnlineStatusNote(null);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearMatchTimers();
+      if (wsTransportRef.current) {
+        wsTransportRef.current.disconnect();
+        wsTransportRef.current = null;
+      }
+    };
+  }, [clearMatchTimers]);
+
   const startMatch = useCallback(
     (opts?: {
       mode?: GameMode;
       tour?: TourArena | null;
       speedOverride?: BallSpeedMode;
-    }) => {
-      poolAudio.unlock();
-      const targetMode = opts?.mode ?? settingsRef.current.mode;
-      const tour = opts?.tour ?? null;
-      currentTourRef.current = tour;
+      onlineMatch?: OnlineMatchStartPayload | null;
+    }): boolean => {
+      if (isStartingMatchRef.current) return false;
+      isStartingMatchRef.current = true;
+      setIsStartingMatch(true);
 
-      // Apply tour felt theme & difficulty cleanly without mutating user defaults unexpectedly
-      const nextSettings: GameSettings = {
-        ...settingsRef.current,
-        mode: targetMode,
-        ...(tour ? { tableTheme: tour.theme, aiDifficulty: tour.aiDifficulty } : {}),
-        ...(opts?.speedOverride ? { ballSpeed: opts.speedOverride } : {}),
-      };
-      settingsRef.current = nextSettings;
-      setSettings(nextSettings);
+      try {
+        poolAudio.unlock();
+        const online = opts?.onlineMatch ?? null;
+        const targetMode: GameMode = online ? 'local_2p' : opts?.mode ?? settingsRef.current.mode;
+        const tour = opts?.tour ?? null;
+        const rawFee = online?.entryFee ?? tour?.entryFee ?? 0;
+        const safeFee = Number.isFinite(rawFee) && rawFee > 0 ? Math.round(rawFee) : 0;
 
-      if (tour) {
-        commitStats((prev) => ({
-          ...prev,
-          activeTourId: tour.id,
-          coins: prev.coins >= tour.entryFee ? prev.coins - tour.entryFee : prev.coins,
-        }));
+        // Verify entry requirements BEFORE deducting any coins or touching active state
+        if (safeFee > 0 && statsRef.current.coins < safeFee) {
+          showToast(`Need ${formatChips(safeFee)} coins to enter. No coins were charged.`);
+          isStartingMatchRef.current = false;
+          setIsStartingMatch(false);
+          return false;
+        }
+
+        const requestedTheme = online?.theme ?? tour?.theme ?? settingsRef.current.tableTheme;
+        const validTheme: TableThemeId = TABLE_THEMES[requestedTheme] ? requestedTheme : 'royal_purple';
+
+        const nextSettings: GameSettings = {
+          ...settingsRef.current,
+          mode: targetMode,
+          ...(tour || online
+            ? {
+                tableTheme: validTheme,
+                ...(tour ? { aiDifficulty: tour.aiDifficulty } : {}),
+              }
+            : {}),
+          ...(opts?.speedOverride ? { ballSpeed: opts.speedOverride } : {}),
+        };
+
+        // Build & validate rack BEFORE charging entry fee
+        const fresh = createFreshMatch(nextSettings, {
+          mode: targetMode,
+          tour: tour ? { ...tour, entryFee: safeFee, theme: validTheme } : null,
+          speedOverride: opts?.speedOverride,
+          onlineMatch: online,
+        });
+        const rackError = validateFreshMatch(fresh);
+        if (rackError) {
+          showToast(`${rackError} No coins were charged.`);
+          isStartingMatchRef.current = false;
+          setIsStartingMatch(false);
+          return false;
+        }
+
+        // Deduct fee atomically via pending escrow so a crash before first frame auto-refunds
+        if (safeFee > 0) {
+          recordPendingEscrow({
+            matchId: fresh.matchId,
+            tourId: tour?.id ?? online?.tableId ?? '',
+            entryFee: safeFee,
+            createdAt: Date.now(),
+          });
+          activeEscrowRef.current = {
+            matchId: fresh.matchId,
+            entryFee: safeFee,
+            committed: false,
+          };
+          commitStats((prev) => ({
+            ...prev,
+            activeTourId: tour?.id ?? online?.tableId ?? prev.activeTourId,
+            coins: Math.max(0, prev.coins - safeFee),
+          }));
+        } else {
+          activeEscrowRef.current = null;
+          if (tour) {
+            commitStats((prev) => ({ ...prev, activeTourId: tour.id }));
+          }
+        }
+
+        currentTourRef.current = tour ? { ...tour, entryFee: safeFee, theme: validTheme } : null;
+        onlineRoomIdRef.current = online?.roomId ?? null;
+        onlineSeatRef.current = online?.seat ?? null;
+        setOnlineStatusNote(null);
+
+        settingsRef.current = nextSettings;
+        setSettings(nextSettings);
+        snapshotRef.current = fresh;
+        setSnapshot(fresh);
+        aimAngleRef.current = 0;
+        powerRef.current = 0;
+        setPowerUi(0);
+        setIsChargingPower(false);
+        setSpin({ x: 0, y: 0 });
+        spinRef.current = { x: 0, y: 0 };
+        activeSpinRef.current = { x: 0, y: 0 };
+        shotInProgressRef.current = false;
+        shotElapsedRef.current = 0;
+        shotRecordRef.current = null;
+        pocketOrderRef.current = 1;
+        ballInHandValidRef.current = true;
+        renderFallbackTriedRef.current = false;
+        setRenderError(null);
+        setBallsMovingUi(false);
+        setShowSpinPopover(false);
+        setActiveModal('none');
+        setSettingsOpenFromLobby(false);
+        setMatchStartState(null);
+        resetAiState();
+        setScreen('PLAYING');
+
+        window.setTimeout(() => {
+          isStartingMatchRef.current = false;
+          setIsStartingMatch(false);
+        }, 120);
+        return true;
+      } catch (err) {
+        console.error('Failed to start match:', err);
+        refundActiveEscrow('Match failed to initialize — entry fee refunded.');
+        isStartingMatchRef.current = false;
+        setIsStartingMatch(false);
+        return false;
       }
-
-      const fresh = createFreshMatch(nextSettings, {
-        mode: targetMode,
-        tour,
-        speedOverride: opts?.speedOverride,
-      });
-      snapshotRef.current = fresh;
-      setSnapshot(fresh);
-      aimAngleRef.current = 0;
-      powerRef.current = 0;
-      setPowerUi(0);
-      setIsChargingPower(false);
-      setSpin({ x: 0, y: 0 });
-      spinRef.current = { x: 0, y: 0 };
-      activeSpinRef.current = { x: 0, y: 0 };
-      shotInProgressRef.current = false;
-      shotElapsedRef.current = 0;
-      shotRecordRef.current = null;
-      pocketOrderRef.current = 1;
-      ballInHandValidRef.current = true;
-      setBallsMovingUi(false);
-      setShowSpinPopover(false);
-      setActiveModal('none');
-      setSettingsOpenFromLobby(false);
-      resetAiState();
-      setScreen('PLAYING');
     },
-    [commitStats, resetAiState]
+    [commitStats, refundActiveEscrow, resetAiState, showToast]
   );
 
-  const matchmakingTimerRef = useRef<number | null>(null);
-  useEffect(() => () => {
-    if (matchmakingTimerRef.current) window.clearTimeout(matchmakingTimerRef.current);
-  }, []);
+  const handleCancelMatchStart = useCallback(() => {
+    clearMatchTimers();
+    if (wsTransportRef.current) {
+      wsTransportRef.current.cancelQueue();
+      wsTransportRef.current = null;
+    }
+    onlineRoomIdRef.current = null;
+    onlineSeatRef.current = null;
+    setOnlineStatusNote(null);
+    refundActiveEscrow('Match cancelled — entry fee refunded.');
+    setMatchStartState(null);
+    isStartingMatchRef.current = false;
+    setIsStartingMatch(false);
+  }, [clearMatchTimers, refundActiveEscrow]);
 
   const handleSelectArena = useCallback(
     (arena: TourArena) => {
-      if (statsRef.current.coins < arena.entryFee) {
-        showToast(`Need ${formatChips(arena.entryFee)} coins — launched Free Practice!`);
+      if (isStartingMatchRef.current || matchStartState) return;
+      clearMatchTimers();
+      disconnectOnlineRoom();
+
+      const safeFee = Number.isFinite(arena.entryFee) && arena.entryFee > 0 ? Math.round(arena.entryFee) : 0;
+      const safeArena: TourArena = {
+        ...arena,
+        entryFee: safeFee,
+        theme: TABLE_THEMES[arena.theme] ? arena.theme : 'royal_purple',
+      };
+
+      if (statsRef.current.coins < safeArena.entryFee) {
+        showToast(`Need ${formatChips(safeArena.entryFee)} coins — launched Free Practice!`);
         startMatch({ mode: 'practice', tour: null });
         return;
       }
-      setMatchmakingArena(arena);
-      if (matchmakingTimerRef.current) window.clearTimeout(matchmakingTimerRef.current);
-      matchmakingTimerRef.current = window.setTimeout(() => {
-        setMatchmakingArena(null);
-        startMatch({ mode: 'vs_ai', tour: arena });
-      }, 1150);
+
+      setMatchStartState({
+        arena: safeArena,
+        phase: 'starting',
+        statusText: `Checking ${safeArena.name} table & initializing rack…`,
+        elapsedSec: 0,
+        isOnline: false,
+      });
+
+      matchStartTimerRef.current = window.setTimeout(() => {
+        matchStartTimerRef.current = null;
+        const ok = startMatch({ mode: 'vs_ai', tour: safeArena });
+        if (!ok) {
+          setMatchStartState({
+            arena: safeArena,
+            phase: 'error',
+            statusText: 'Could not start this table. Check your coin balance and retry (0 coins charged).',
+            elapsedSec: 0,
+            isOnline: false,
+          });
+        }
+      }, 260);
     },
-    [showToast, startMatch]
+    [clearMatchTimers, disconnectOnlineRoom, matchStartState, showToast, startMatch]
+  );
+
+  const executeShotRef = useRef<
+    ((angle: number, power01: number, shotSpin: SpinOffset, opts?: { isRemote?: boolean; shotId?: string }) => void) | null
+  >(null);
+
+  const handleFindOnlineArena = useCallback(
+    (arena: TourArena) => {
+      if (isStartingMatchRef.current || wsTransportRef.current?.getIsBusy()) return;
+      clearMatchTimers();
+      disconnectOnlineRoom();
+
+      const safeFee = Number.isFinite(arena.entryFee) && arena.entryFee > 0 ? Math.round(arena.entryFee) : 0;
+      const safeArena: TourArena = {
+        ...arena,
+        entryFee: safeFee,
+        theme: TABLE_THEMES[arena.theme] ? arena.theme : 'royal_purple',
+      };
+
+      if (statsRef.current.coins < safeArena.entryFee) {
+        showToast(`Need ${formatChips(safeArena.entryFee)} coins for ${safeArena.name}.`);
+        return;
+      }
+
+      setMatchStartState({
+        arena: safeArena,
+        phase: 'connecting',
+        statusText: 'Connecting to live matchmaking server…',
+        elapsedSec: 0,
+        isOnline: true,
+      });
+
+      matchWaitIntervalRef.current = window.setInterval(() => {
+        setMatchStartState((prev) =>
+          prev && (prev.phase === 'connecting' || prev.phase === 'searching')
+            ? { ...prev, elapsedSec: prev.elapsedSec + 1 }
+            : prev
+        );
+      }, 1000);
+
+      const ws = new WebSocketMatchTransport();
+      wsTransportRef.current = ws;
+
+      ws.onRemoteShot((evt) => {
+        if (evt.roomId !== onlineRoomIdRef.current) return;
+        const snap = snapshotRef.current;
+        if (snap.gameOver || shotInProgressRef.current) return;
+        if (evt.playerSeat !== snap.currentPlayer) return;
+        executeShotRef.current?.(evt.aimAngle, evt.power01, evt.spin, {
+          isRemote: true,
+          shotId: evt.shotId,
+        });
+      });
+
+      ws.onEvent((evt) => {
+        if (evt.type === 'connecting') {
+          setMatchStartState((prev) =>
+            prev ? { ...prev, phase: 'connecting', statusText: 'Connecting to live matchmaking server…' } : prev
+          );
+        } else if (evt.type === 'searching') {
+          setMatchStartState((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  phase: 'searching',
+                  statusText: `Finding compatible ${safeArena.name} opponent (${evt.waitingCount} in queue)…`,
+                }
+              : prev
+          );
+        } else if (evt.type === 'match_found') {
+          if (statsRef.current.coins < evt.payload.entryFee) {
+            ws.cancelQueue();
+            clearMatchTimers();
+            setMatchStartState({
+              arena: safeArena,
+              phase: 'error',
+              statusText: 'Insufficient coins for this table. Match cancelled (0 coins charged).',
+              elapsedSec: 0,
+              isOnline: true,
+            });
+            return;
+          }
+          setMatchStartState({
+            arena: safeArena,
+            phase: 'ready_sync',
+            statusText: `Opponent ${evt.payload.opponent.playerName} found! Synchronizing both players…`,
+            elapsedSec: 0,
+            isOnline: true,
+            opponentLabel: evt.payload.opponent.playerName,
+            opponentBadge: makeInitials(evt.payload.opponent.playerName, 'OP'),
+          });
+          ws.confirmReady(evt.payload.roomId, statsRef.current.uid);
+        } else if (evt.type === 'match_start') {
+          clearMatchTimers();
+          const ok = startMatch({
+            mode: 'local_2p',
+            tour: {
+              ...safeArena,
+              entryFee: evt.payload.entryFee,
+              prize: evt.payload.prize,
+              theme: TABLE_THEMES[evt.payload.theme] ? evt.payload.theme : safeArena.theme,
+            },
+            onlineMatch: evt.payload,
+          });
+          if (!ok) {
+            ws.cancelQueue();
+            setMatchStartState({
+              arena: safeArena,
+              phase: 'error',
+              statusText: 'Failed to initialize synchronized match. 0 coins were charged.',
+              elapsedSec: 0,
+              isOnline: true,
+            });
+          }
+        } else if (evt.type === 'match_cancelled' || evt.type === 'timeout' || evt.type === 'error') {
+          clearMatchTimers();
+          setMatchStartState({
+            arena: safeArena,
+            phase: evt.type === 'timeout' ? 'timeout' : 'error',
+            statusText: evt.type === 'match_cancelled' ? evt.reason : evt.message,
+            elapsedSec: 0,
+            isOnline: true,
+          });
+        } else if (evt.type === 'reconnecting') {
+          setOnlineStatusNote(`Reconnecting (${evt.attempt}/${evt.maxAttempts})…`);
+        } else if (evt.type === 'reconnected') {
+          setOnlineStatusNote(null);
+          showToast('Connection restored!');
+        } else if (evt.type === 'opponent_disconnected') {
+          setOnlineStatusNote('Opponent disconnected — waiting up to 20s…');
+        } else if (evt.type === 'opponent_reconnected') {
+          setOnlineStatusNote(null);
+          showToast('Opponent reconnected!');
+        } else if (evt.type === 'opponent_left') {
+          setOnlineStatusNote(null);
+          if (snapshotRef.current.shotsTaken === 0) {
+            refundActiveEscrow(`${evt.reason} Entry fee refunded.`);
+          } else {
+            showToast(evt.reason);
+          }
+          disconnectOnlineRoom();
+          setScreen('HOME_LOBBY');
+        }
+      });
+
+      ws.joinQueue({
+        playerId: statsRef.current.uid,
+        playerName: settingsRef.current.player1Name.trim() || 'Player',
+        avatarId: statsRef.current.avatarId,
+        level: statsRef.current.level,
+        tableId: safeArena.id,
+        entryFee: safeArena.entryFee,
+        theme: safeArena.theme,
+        speedMode: settingsRef.current.ballSpeed,
+      });
+    },
+    [clearMatchTimers, disconnectOnlineRoom, refundActiveEscrow, showToast, startMatch]
   );
 
   const handleRematch = useCallback(() => {
+    if (isStartingMatchRef.current) return;
+    disconnectOnlineRoom();
     const activeTour = currentTourRef.current;
     if (activeTour) {
-      if (statsRef.current.coins < activeTour.entryFee) {
-        showToast(`Need ${formatChips(activeTour.entryFee)} coins — launched Free Practice!`);
+      const configuredFee = statsRef.current.customEntryFeeByTour[activeTour.id] ?? activeTour.entryFee;
+      const prize = configuredFee * 2;
+      const nextArena: TourArena = { ...activeTour, entryFee: configuredFee, prize };
+      if (statsRef.current.coins < nextArena.entryFee) {
+        showToast(`Need ${formatChips(nextArena.entryFee)} coins — launched Free Practice!`);
         startMatch({ mode: 'practice', tour: null });
         return;
       }
-      startMatch({ mode: 'vs_ai', tour: activeTour });
+      startMatch({ mode: 'vs_ai', tour: nextArena });
       return;
     }
     startMatch({ mode: settingsRef.current.mode, tour: null });
-  }, [showToast, startMatch]);
+  }, [disconnectOnlineRoom, showToast, startMatch]);
 
   const executeShot = useCallback(
-    (angle: number, power01: number, shotSpin: SpinOffset) => {
+    (
+      angle: number,
+      power01: number,
+      shotSpin: SpinOffset,
+      opts?: { isRemote?: boolean; shotId?: string }
+    ) => {
       const snap = snapshotRef.current;
       if (shotInProgressRef.current || snap.gameOver) return;
       if (power01 < 0.04) return;
+      if (
+        !opts?.isRemote &&
+        onlineRoomIdRef.current &&
+        snap.currentPlayer !== onlineSeatRef.current
+      ) {
+        return;
+      }
 
       poolAudio.unlock();
+      // First real shot confirms active match even before returning to lobby
+      commitActiveEscrow();
+
       const s = statsRef.current;
       const cfg = settingsRef.current;
-      const isHumanShooter = !snap.players[snap.currentPlayer].isAi;
+      const localSeat = onlineSeatRef.current ?? 0;
+      const isLocalHuman = !snap.players[snap.currentPlayer].isAi && (!onlineRoomIdRef.current || snap.currentPlayer === localSeat);
 
-      // Apply real equipped cue Force / Spin stats for human shooter
       const equippedCue = getCueById(s.equippedCueId);
       const cueEff = getEffectiveCueStats(equippedCue, s.cueLevels[equippedCue.id] ?? 1);
       const effectiveSpeedMode = snap.speedOverride ?? cfg.ballSpeed;
 
       const { appliedSpin } = strikeCueBall(snap.balls, angle, power01, shotSpin, {
         speedMode: effectiveSpeedMode,
-        cueForceMult: isHumanShooter ? cueEff.forceMult : 1.0,
-        cuePowerPercent: isHumanShooter ? cfg.cuePowerPercent : 92,
-        cueSpinMult: isHumanShooter ? cueEff.spinMult : 1.0,
+        cueForceMult: isLocalHuman ? cueEff.forceMult : 1.0,
+        cuePowerPercent: isLocalHuman ? cfg.cuePowerPercent : 92,
+        cueSpinMult: isLocalHuman ? cueEff.spinMult : 1.0,
       });
 
       activeSpinRef.current = { ...appliedSpin };
@@ -556,7 +966,7 @@ export function App() {
       setBallsMovingUi(true);
       setShowSpinPopover(false);
 
-      if (isHumanShooter) {
+      if (isLocalHuman) {
         if (Math.abs(shotSpin.x) > 0.12 || Math.abs(shotSpin.y) > 0.12) {
           bumpMission('use_spin', 1);
         }
@@ -571,14 +981,22 @@ export function App() {
       }
 
       poolAudio.playCueStrike(power01);
-      transportRef.current.sendShot({
-        roomId: snap.tourId || 'local-match',
-        playerSeat: snap.currentPlayer,
-        aimAngle: angle,
-        power01,
-        spin: shotSpin,
-        timestamp: Date.now(),
-      });
+      if (!opts?.isRemote) {
+        const netEvt = {
+          roomId: onlineRoomIdRef.current || snap.tourId || 'local-match',
+          shotId: opts?.shotId || `s-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          playerSeat: snap.currentPlayer,
+          aimAngle: angle,
+          power01,
+          spin: shotSpin,
+          timestamp: Date.now(),
+        };
+        if (onlineRoomIdRef.current && wsTransportRef.current) {
+          wsTransportRef.current.sendShot(netEvt);
+        } else {
+          transportRef.current.sendShot(netEvt);
+        }
+      }
 
       powerRef.current = 0;
       setPowerUi(0);
@@ -586,8 +1004,12 @@ export function App() {
       setSpin({ x: 0, y: 0 });
       spinRef.current = { x: 0, y: 0 };
     },
-    [bumpMission]
+    [bumpMission, commitActiveEscrow]
   );
+
+  useEffect(() => {
+    executeShotRef.current = executeShot;
+  }, [executeShot]);
 
   const finishShotAndResolve = useCallback(() => {
     const prev = snapshotRef.current;
@@ -617,8 +1039,10 @@ export function App() {
 
     if (resolved.gameOver) {
       poolAudio.playWinFanfare();
+      commitActiveEscrow();
       const isPractice = settingsRef.current.mode === 'practice';
-      const isHumanWin = resolved.gameOver.winner === 0;
+      const localSeat = onlineSeatRef.current ?? 0;
+      const isHumanWin = resolved.gameOver.winner === localSeat;
       const tour = prev.tourId ? TOUR_ARENAS.find((t) => t.id === prev.tourId) ?? null : null;
 
       let coinsDelta = 0;
@@ -750,7 +1174,7 @@ export function App() {
 
     snapshotRef.current = resolved;
     setSnapshot(resolved);
-  }, [bumpMission, commitStats, resetAiState]);
+  }, [bumpMission, commitActiveEscrow, commitStats, resetAiState]);
 
   const clientToTable = useCallback((clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
@@ -767,6 +1191,7 @@ export function App() {
 
   const isHumanTurn = useCallback(() => {
     const snap = snapshotRef.current;
+    if (onlineRoomIdRef.current && snap.currentPlayer !== onlineSeatRef.current) return false;
     return (
       screenRef.current === 'PLAYING' &&
       !shotInProgressRef.current &&
@@ -1118,63 +1543,88 @@ export function App() {
       resizeCanvas();
       const canvas = canvasRef.current;
       if (canvas) {
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
+        try {
+          const ctx = canvas.getContext('2d');
+          if (!ctx) throw new Error('Canvas 2D graphics unavailable on this device.');
           const dpr =
             cfg.graphicsQuality === 'fallback'
               ? 1
               : Math.min(2, window.devicePixelRatio || 1);
           const vw = canvas.width / dpr;
           const vh = canvas.height / dpr;
-          ctx.save();
-          ctx.scale(dpr, dpr);
+          if (vw > 10 && vh > 10) {
+            ctx.save();
+            ctx.scale(dpr, dpr);
 
-          const legalIds = getLegalTargetIds(
-            snap.balls,
-            activePlayer.group,
-            snap.tableOpen,
-            cfg.mode
-          );
-          const showCue =
-            curScreen === 'PLAYING' && !shotInProgressRef.current && !snap.gameOver;
-          const prediction =
-            showCue && cfg.showAimGuide
-              ? computeAimPrediction(snap.balls, aimAngleRef.current, legalIds)
+            const legalIds = getLegalTargetIds(
+              snap.balls,
+              activePlayer.group,
+              snap.tableOpen,
+              cfg.mode
+            );
+            const showCue =
+              curScreen === 'PLAYING' && !shotInProgressRef.current && !snap.gameOver;
+            const prediction =
+              showCue && cfg.showAimGuide
+                ? computeAimPrediction(snap.balls, aimAngleRef.current, legalIds)
+                : null;
+
+            const cueDesign = getCueById(statsRef.current.equippedCueId);
+            const cueLevel = statsRef.current.cueLevels[cueDesign.id] ?? 1;
+            const cueEff = getEffectiveCueStats(cueDesign, cueLevel);
+
+            const eqId = statsRef.current.equippedRingId;
+            const eqRingColor = eqId
+              ? SPECIAL_RINGS.find((r) => r.id === eqId)?.ringColor ??
+                TOUR_ARENAS.find((a) => a.id === eqId)?.ringColor ??
+                null
               : null;
 
-          const cueDesign = getCueById(statsRef.current.equippedCueId);
-          const cueLevel = statsRef.current.cueLevels[cueDesign.id] ?? 1;
-          const cueEff = getEffectiveCueStats(cueDesign, cueLevel);
+            const safeTheme: TableThemeId = TABLE_THEMES[cfg.tableTheme]
+              ? cfg.tableTheme
+              : 'royal_purple';
 
-          const eqId = statsRef.current.equippedRingId;
-          const eqRingColor = eqId
-            ? SPECIAL_RINGS.find((r) => r.id === eqId)?.ringColor ??
-              TOUR_ARENAS.find((a) => a.id === eqId)?.ringColor ??
-              null
-            : null;
+            const transform = renderer.render(ctx, vw, vh, {
+              balls: snap.balls,
+              themeId: safeTheme,
+              quality: cfg.graphicsQuality,
+              aimAngle: aimAngleRef.current,
+              power01: powerRef.current,
+              spin: spinRef.current,
+              showCue,
+              showAimGuide: cfg.showAimGuide,
+              prediction,
+              ballInHand: curScreen === 'PLAYING' && snap.ballInHand && !activePlayer.isAi,
+              ballInHandBehindLine: snap.ballInHandBehindLine,
+              ballInHandValid: ballInHandValidRef.current,
+              aiAnimating: activePlayer.isAi && showCue,
+              cueDesign,
+              aimLengthMult: activePlayer.isAi ? 1 : cueEff.aimLengthMult,
+              stickerId: statsRef.current.selectedStickerId,
+              equippedRingColor: eqRingColor,
+              timeSec: now / 1000,
+            });
+            renderTransformRef.current = transform;
+            ctx.restore();
 
-          const transform = renderer.render(ctx, vw, vh, {
-            balls: snap.balls,
-            themeId: cfg.tableTheme,
-            quality: cfg.graphicsQuality,
-            aimAngle: aimAngleRef.current,
-            power01: powerRef.current,
-            spin: spinRef.current,
-            showCue,
-            showAimGuide: cfg.showAimGuide,
-            prediction,
-            ballInHand: curScreen === 'PLAYING' && snap.ballInHand && !activePlayer.isAi,
-            ballInHandBehindLine: snap.ballInHandBehindLine,
-            ballInHandValid: ballInHandValidRef.current,
-            aiAnimating: activePlayer.isAi && showCue,
-            cueDesign,
-            aimLengthMult: activePlayer.isAi ? 1 : cueEff.aimLengthMult,
-            stickerId: statsRef.current.selectedStickerId,
-            equippedRingColor: eqRingColor,
-            timeSec: now / 1000,
-          });
-          renderTransformRef.current = transform;
-          ctx.restore();
+            // First valid painted frame confirms match rendered cleanly
+            if (curScreen === 'PLAYING' && activeEscrowRef.current && !activeEscrowRef.current.committed) {
+              commitActiveEscrow();
+            }
+          }
+        } catch (err) {
+          console.error('Table render error:', err);
+          if (!renderFallbackTriedRef.current && settingsRef.current.graphicsQuality !== 'fallback') {
+            renderFallbackTriedRef.current = true;
+            updateSettings({ graphicsQuality: 'fallback' });
+            showToast('Switched to compatibility graphics mode.');
+          } else {
+            refundActiveEscrow('Display error — entry fee refunded.');
+            setRenderError(
+              err instanceof Error ? err.message : 'Unable to display the pool table on this device.'
+            );
+            return;
+          }
         }
       }
       rafId = window.requestAnimationFrame(frame);
@@ -1185,7 +1635,7 @@ export function App() {
       window.cancelAnimationFrame(rafId);
       ro.disconnect();
     };
-  }, [executeShot, finishShotAndResolve, inTableView, isHumanTurn, resetAiState]);
+  }, [commitActiveEscrow, executeShot, finishShotAndResolve, inTableView, isHumanTurn, refundActiveEscrow, resetAiState, showToast, updateSettings]);
 
   // Lobby reward & progression handlers
   const todayStr = new Date().toISOString().slice(0, 10);
@@ -1453,7 +1903,9 @@ export function App() {
     screen !== 'PLAYING' ||
     ballsMovingUi ||
     Boolean(snapshot.gameOver) ||
-    snapshot.players[snapshot.currentPlayer].isAi;
+    Boolean(renderError) ||
+    snapshot.players[snapshot.currentPlayer].isAi ||
+    (onlineRoomIdRef.current !== null && snapshot.currentPlayer !== onlineSeatRef.current);
 
   const spinDotLeft = 50 + spin.x * 36;
   const spinDotTop = 50 - spin.y * 36;
@@ -1512,6 +1964,7 @@ export function App() {
           stats={stats}
           settings={settings}
           claimableMissions={claimableMissions}
+          isStartingMatch={isStartingMatch}
           onBack={() => setScreen('HOME_LOBBY')}
           onOpenProfile={() => setScreen('PROFILE')}
           onOpenModal={(m) => {
@@ -1521,6 +1974,7 @@ export function App() {
           onOpenSettings={() => setSettingsOpenFromLobby(true)}
           onUpdateSettings={updateSettings}
           onSelectArena={handleSelectArena}
+          onFindOnlineArena={handleFindOnlineArena}
           onSetEntryFee={(tourId, fee) => {
             commitStats((prev) => ({
               ...prev,
@@ -1856,6 +2310,46 @@ export function App() {
                 onPointerCancel={handleCanvasPointerUp}
                 className="block w-full h-full touch-none cursor-crosshair"
               />
+              {onlineStatusNote && !renderError && (
+                <div className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 z-20 px-3 py-1 rounded-full bg-amber-950/95 border border-amber-400/60 text-[10px] font-black text-amber-200 shadow-lg">
+                  {onlineStatusNote}
+                </div>
+              )}
+              {renderError && (
+                <div className="absolute inset-0 z-30 bg-[#07111e]/95 backdrop-blur-sm flex flex-col items-center justify-center p-4 text-center">
+                  <AlertTriangle className="w-9 h-9 text-amber-300 mb-2" />
+                  <h3 className="text-sm font-black text-white">Table Display Interrupted</h3>
+                  <p className="text-[11px] text-white/70 max-w-[300px] mt-1 mb-3">
+                    {renderError} Your Permanent Player ID and coins are safe.
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRenderError(null);
+                        renderFallbackTriedRef.current = false;
+                        updateSettings({ graphicsQuality: 'fallback' });
+                        setScreen('HOME_LOBBY');
+                      }}
+                      className="px-3.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold text-white"
+                    >
+                      Back to Lobby
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRenderError(null);
+                        updateSettings({ graphicsQuality: 'fallback' });
+                        handleRematch();
+                      }}
+                      className="flex items-center gap-1 px-3.5 py-1.5 rounded-lg bg-emerald-400 text-[#03140b] text-xs font-black"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      Retry Match
+                    </button>
+                  </div>
+                </div>
+              )}
               {screen === 'PLAYING' && !controlsLocked && (
                 <>
                   <button
@@ -1940,9 +2434,14 @@ export function App() {
           }}
           onRestart={handleRematch}
           onMainMenu={() => {
+            if (snapshotRef.current.shotsTaken === 0 && activeEscrowRef.current && !activeEscrowRef.current.committed) {
+              refundActiveEscrow('Match exited before break — entry fee refunded.');
+            }
+            disconnectOnlineRoom();
             resetAiState();
             setShowSpinPopover(false);
             setSettingsOpenFromLobby(false);
+            setRenderError(null);
             setScreen('HOME_LOBBY');
           }}
         />
@@ -1955,8 +2454,10 @@ export function App() {
           stats={stats}
           onPlayAgain={handleRematch}
           onMainMenu={() => {
+            disconnectOnlineRoom();
             resetAiState();
             setShowSpinPopover(false);
+            setRenderError(null);
             setScreen('HOME_LOBBY');
           }}
         />
@@ -2055,60 +2556,40 @@ export function App() {
         />
       )}
 
-      {matchmakingArena && (
-        <div className="fixed inset-0 z-[80] bg-[#06101c]/92 backdrop-blur-md flex flex-col items-center justify-center p-4 text-center">
-          <div className="w-full max-w-[420px] rounded-2xl border-2 border-amber-400/50 bg-gradient-to-b from-[#172540] to-[#0a1220] p-5 shadow-2xl">
-            <div className="text-[10px] font-black uppercase tracking-[0.22em] text-amber-300">
-              Matchmaking · {matchmakingArena.name}
-            </div>
-            <div className="flex items-center justify-around my-4">
-              <div className="flex flex-col items-center">
-                {(() => {
-                  const pAvatar = AVATAR_OPTIONS.find((a) => a.id === stats.avatarId) ?? AVATAR_OPTIONS[0];
-                  const pFrame = PROFILE_FRAMES.find((f) => f.id === stats.frameId) ?? PROFILE_FRAMES[0];
-                  return (
-                    <div
-                      className={`w-14 h-14 rounded-2xl border-2 overflow-hidden flex items-center justify-center text-lg font-black ${pFrame.borderClass}`}
-                      style={{
-                        background: `linear-gradient(135deg, ${pAvatar.bgFrom}, ${pAvatar.bgTo})`,
-                        boxShadow: `0 0 16px ${pFrame.glow}`,
-                      }}
-                    >
-                      {pAvatar.imageUrl ? (
-                        <img
-                          src={pAvatar.imageUrl}
-                          alt={pAvatar.label}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        pAvatar.symbol
-                      )}
-                    </div>
-                  );
-                })()}
-                <span className="text-xs font-extrabold mt-1">{settings.player1Name || 'Player'}</span>
-              </div>
-              <div className="text-center">
-                <div className="text-xl font-black text-amber-300">VS</div>
-                <div className="text-[10px] font-mono text-emerald-300">
-                  Prize {formatChips(matchmakingArena.prize)}
-                </div>
-              </div>
-              <div className="flex flex-col items-center">
-                <div className="w-14 h-14 rounded-2xl bg-rose-600 border-2 border-rose-300 flex items-center justify-center text-lg font-black animate-pulse">
-                  {matchmakingArena.ringBadge}
-                </div>
-                <span className="text-xs font-extrabold mt-1">
-                  {matchmakingArena.aiDifficulty.toUpperCase()} Opponent
-                </span>
-              </div>
-            </div>
-            <div className="text-[11px] font-bold text-white/70">
-              Pairing table · Entry {formatChips(matchmakingArena.entryFee)} coins…
-            </div>
-          </div>
-        </div>
+      {matchStartState && (
+        <MatchStartModal
+          arena={matchStartState.arena}
+          phase={matchStartState.phase}
+          statusText={matchStartState.statusText}
+          elapsedSec={matchStartState.elapsedSec}
+          maxWaitSec={12}
+          stats={stats}
+          playerName={settings.player1Name || 'Player'}
+          opponentLabel={matchStartState.opponentLabel}
+          opponentBadge={matchStartState.opponentBadge}
+          isOnlineAttempt={matchStartState.isOnline}
+          onRetry={() => {
+            const target = matchStartState.arena;
+            const wasOnline = matchStartState.isOnline;
+            clearMatchTimers();
+            disconnectOnlineRoom();
+            setMatchStartState(null);
+            window.setTimeout(() => {
+              if (wasOnline) handleFindOnlineArena(target);
+              else handleSelectArena(target);
+            }, 30);
+          }}
+          onPlayAiNow={() => {
+            const target = matchStartState.arena;
+            clearMatchTimers();
+            disconnectOnlineRoom();
+            setMatchStartState(null);
+            window.setTimeout(() => {
+              startMatch({ mode: 'vs_ai', tour: target });
+            }, 30);
+          }}
+          onCancel={handleCancelMatchStart}
+        />
       )}
 
       {(activeModal === 'events' || activeModal === 'minigames') && (

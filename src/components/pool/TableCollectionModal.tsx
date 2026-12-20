@@ -343,7 +343,7 @@ export const TableCollectionModal: React.FC<TableCollectionModalProps> = ({
                         type="button"
                         onClick={() => {
                           onClose();
-                          onPlayArena(arena);
+                          onPlayArena({ ...arena, entryFee: entry, prize });
                         }}
                         className={`w-full py-2 rounded-xl font-black text-xs flex items-center justify-center gap-1 active:scale-95 transition ${
                           canAfford

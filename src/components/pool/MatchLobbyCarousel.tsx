@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronLeft, Trophy, Coins, Play, Gauge, Zap, Crown } from 'lucide-react';
+import { ChevronLeft, Trophy, Coins, Play, Gauge, Zap, Crown, Wifi } from 'lucide-react';
 import { BallSpeedMode, GameSettings, LobbyModal, PlayerStats, TourArena } from '../../types/pool';
 import { BALL_SPEED_CONFIGS } from '../../game/poolConstants';
 import { TOUR_ARENAS } from '../../game/tourCatalog';
@@ -11,12 +11,14 @@ interface MatchLobbyCarouselProps {
   stats: PlayerStats;
   settings: GameSettings;
   claimableMissions: number;
+  isStartingMatch?: boolean;
   onBack: () => void;
   onOpenProfile: () => void;
   onOpenModal: (modal: LobbyModal) => void;
   onOpenSettings: () => void;
   onUpdateSettings: (patch: Partial<GameSettings>) => void;
   onSelectArena: (arena: TourArena) => void;
+  onFindOnlineArena?: (arena: TourArena) => void;
   onSetEntryFee?: (tourId: string, fee: number) => void;
 }
 
@@ -26,12 +28,14 @@ export const MatchLobbyCarousel: React.FC<MatchLobbyCarouselProps> = ({
   stats,
   settings,
   claimableMissions,
+  isStartingMatch = false,
   onBack,
   onOpenProfile,
   onOpenModal,
   onOpenSettings,
   onUpdateSettings,
   onSelectArena,
+  onFindOnlineArena,
   onSetEntryFee,
 }) => {
   return (
@@ -195,19 +199,43 @@ export const MatchLobbyCarousel: React.FC<MatchLobbyCarouselProps> = ({
                 )}
               </div>
 
-              {/* Play Button */}
-              <button
-                type="button"
-                onClick={() => onSelectArena({ ...arena, entryFee: effectiveEntry, prize: effectivePrize })}
-                className={`w-full flex items-center justify-center gap-1.5 py-2 rounded-xl font-['Outfit'] text-sm font-black shadow-lg active:scale-95 transition ${
-                  canAfford
-                    ? 'bg-gradient-to-r from-emerald-400 to-green-300 text-[#03140b]'
-                    : 'bg-white/20 text-white border border-white/25'
-                }`}
-              >
-                {hasRing ? <Crown className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />}
-                {canAfford ? 'Play 1 on 1' : 'Play Free Practice'}
-              </button>
+              {/* Play Actions (guarded against duplicate taps) */}
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={isStartingMatch}
+                  onClick={() =>
+                    onSelectArena({ ...arena, entryFee: effectiveEntry, prize: effectivePrize })
+                  }
+                  className={`flex-1 flex items-center justify-center gap-1 py-2 rounded-xl font-['Outfit'] text-xs sm:text-sm font-black shadow-lg active:scale-95 transition disabled:opacity-55 disabled:cursor-wait ${
+                    canAfford
+                      ? 'bg-gradient-to-r from-emerald-400 to-green-300 text-[#03140b]'
+                      : 'bg-white/20 text-white border border-white/25'
+                  }`}
+                >
+                  {hasRing ? <Crown className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />}
+                  {isStartingMatch
+                    ? 'Starting…'
+                    : canAfford
+                    ? 'Play 1 on 1'
+                    : `Need ${formatChips(effectiveEntry - stats.coins)}`}
+                </button>
+                {onFindOnlineArena && canAfford && (
+                  <button
+                    type="button"
+                    disabled={isStartingMatch}
+                    onClick={() =>
+                      onFindOnlineArena({ ...arena, entryFee: effectiveEntry, prize: effectivePrize })
+                    }
+                    title="Search for a real online player on this table"
+                    aria-label={`Find online opponent for ${arena.name}`}
+                    className="px-2.5 py-2 rounded-xl bg-sky-500/85 hover:bg-sky-400 border border-sky-200/60 text-[#041624] font-black text-[10px] flex items-center gap-1 shadow-lg active:scale-95 transition disabled:opacity-55 shrink-0"
+                  >
+                    <Wifi className="w-3.5 h-3.5" />
+                    Live
+                  </button>
+                )}
+              </div>
             </div>
           );
         })}

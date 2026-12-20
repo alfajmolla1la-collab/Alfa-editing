@@ -7,7 +7,62 @@ const SETTINGS_KEY = 'alfaj_pool_settings_v2';
 const STATS_KEY = 'alfaj_pool_stats_v2';
 const PERMANENT_UID_KEY = 'alfaj_permanent_player_id_v1';
 const PERMANENT_SID_KEY = 'alfaj_permanent_session_id_v1';
+const PENDING_ESCROW_KEY = '8bk_pending_escrow_v1';
 const CURRENT_SCHEMA_VERSION = 6;
+
+export interface PendingMatchEscrow {
+  matchId: string;
+  tourId: string;
+  entryFee: number;
+  createdAt: number;
+}
+
+export function recordPendingEscrow(escrow: PendingMatchEscrow): void {
+  try {
+    if (!escrow.matchId || !Number.isFinite(escrow.entryFee) || escrow.entryFee <= 0) return;
+    localStorage.setItem(PENDING_ESCROW_KEY, JSON.stringify(escrow));
+  } catch {
+    // ignore storage errors on restricted webviews
+  }
+}
+
+export function readPendingEscrow(): PendingMatchEscrow | null {
+  try {
+    const raw = localStorage.getItem(PENDING_ESCROW_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PendingMatchEscrow>;
+    if (
+      !parsed ||
+      typeof parsed.matchId !== 'string' ||
+      typeof parsed.entryFee !== 'number' ||
+      !Number.isFinite(parsed.entryFee) ||
+      parsed.entryFee <= 0
+    ) {
+      localStorage.removeItem(PENDING_ESCROW_KEY);
+      return null;
+    }
+    return {
+      matchId: parsed.matchId,
+      tourId: typeof parsed.tourId === 'string' ? parsed.tourId : '',
+      entryFee: Math.round(parsed.entryFee),
+      createdAt: Number(parsed.createdAt) || Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function clearPendingEscrow(matchId?: string): void {
+  try {
+    if (matchId) {
+      const cur = readPendingEscrow();
+      if (cur && cur.matchId !== matchId) return;
+    }
+    localStorage.removeItem(PENDING_ESCROW_KEY);
+  } catch {
+    // ignore
+  }
+}
 
 const STARTER_AVATARS = ['king-hustler', 'queen-shark', 'cyber-8', 'emerald-pro', 'neon-crown', 'ice-ace'];
 const STARTER_BANNERS = ['royal-purple', 'emerald-hall'];
@@ -104,6 +159,11 @@ export const DEFAULT_STATS: PlayerStats = {
 };
 
 export function loadPoolSettings(): GameSettings {
+  const validModes = ['vs_ai', 'local_2p', 'practice', 'offline'] as const;
+  const validDiffs = ['easy', 'medium', 'hard'] as const;
+  const validThemes = ['royal_purple', 'emerald', 'tour_blue', 'obsidian'] as const;
+  const validSpeeds = ['slow', 'normal', 'fast', 'ultra_fast'] as const;
+  const validQualities = ['high', 'balanced', 'fallback'] as const;
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return { ...DEFAULT_GAME_SETTINGS };
@@ -111,6 +171,21 @@ export function loadPoolSettings(): GameSettings {
     return {
       ...DEFAULT_GAME_SETTINGS,
       ...parsed,
+      mode: validModes.includes(parsed.mode as (typeof validModes)[number])
+        ? parsed.mode!
+        : DEFAULT_GAME_SETTINGS.mode,
+      aiDifficulty: validDiffs.includes(parsed.aiDifficulty as (typeof validDiffs)[number])
+        ? parsed.aiDifficulty!
+        : DEFAULT_GAME_SETTINGS.aiDifficulty,
+      tableTheme: validThemes.includes(parsed.tableTheme as (typeof validThemes)[number])
+        ? parsed.tableTheme!
+        : DEFAULT_GAME_SETTINGS.tableTheme,
+      ballSpeed: validSpeeds.includes(parsed.ballSpeed as (typeof validSpeeds)[number])
+        ? parsed.ballSpeed!
+        : DEFAULT_GAME_SETTINGS.ballSpeed,
+      graphicsQuality: validQualities.includes(parsed.graphicsQuality as (typeof validQualities)[number])
+        ? parsed.graphicsQuality!
+        : DEFAULT_GAME_SETTINGS.graphicsQuality,
       cuePowerPercent: Math.max(1, Math.min(100, Number(parsed.cuePowerPercent ?? 100))),
     };
   } catch {
@@ -232,7 +307,16 @@ export function loadPoolStats(): PlayerStats {
         : [],
     };
 
-    if ((parsed.schemaVersion ?? 0) < CURRENT_SCHEMA_VERSION) {
+    // Auto-refund any pending escrow left behind by a crash/reload before a paid match started
+    const pendingEscrow = readPendingEscrow();
+    if (pendingEscrow) {
+      if (!migrated.processedMatchIds.includes(pendingEscrow.matchId)) {
+        migrated.coins = Math.max(0, migrated.coins + pendingEscrow.entryFee);
+        migrated.processedMatchIds = [...migrated.processedMatchIds, pendingEscrow.matchId].slice(-150);
+        savePoolStats(migrated);
+      }
+      clearPendingEscrow(pendingEscrow.matchId);
+    } else if ((parsed.schemaVersion ?? 0) < CURRENT_SCHEMA_VERSION) {
       savePoolStats(migrated);
     }
     return migrated;

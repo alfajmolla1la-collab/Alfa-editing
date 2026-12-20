@@ -87,8 +87,11 @@ export class PoolTableRenderer {
     const canvas = document.createElement('canvas');
     canvas.width = LOGICAL_TOTAL_W;
     canvas.height = LOGICAL_TOTAL_H;
-    const ctx = canvas.getContext('2d')!;
-    const theme = TABLE_THEMES[themeId];
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Could not initialize offscreen table canvas.');
+    }
+    const theme = TABLE_THEMES[themeId] ?? TABLE_THEMES.royal_purple;
     const R = RAIL_THICKNESS;
 
     ctx.clearRect(0, 0, LOGICAL_TOTAL_W, LOGICAL_TOTAL_H);
@@ -426,8 +429,9 @@ export class PoolTableRenderer {
     viewportH: number,
     opts: RenderOptions
   ) {
-    const theme = TABLE_THEMES[opts.themeId];
-    const cache = this.ensureTableCache(opts.themeId, opts.quality);
+    const safeThemeId: TableThemeId = TABLE_THEMES[opts.themeId] ? opts.themeId : 'royal_purple';
+    const theme = TABLE_THEMES[safeThemeId];
+    const cache = this.ensureTableCache(safeThemeId, opts.quality);
 
     // Clear lounge backdrop
     if (opts.quality === 'fallback') {
@@ -571,7 +575,7 @@ export class PoolTableRenderer {
 
     // 4. Draw 3D-Shaded Rotating Pool Balls (1–15 + Cue Ball)
     for (const b of opts.balls) {
-      if (b.pocketed) continue;
+      if (b.pocketed || !Number.isFinite(b.x) || !Number.isFinite(b.y) || !BALL_STYLES[b.id]) continue;
       this.drawBall3D(ctx, b, opts.quality, opts.spin, opts.showCue);
     }
 
