@@ -335,7 +335,20 @@ export const TableCollectionModal: React.FC<TableCollectionModalProps> = ({
                   return (
                     <div
                       key={arena.id}
-                      className="rounded-2xl border-2 border-white/25 p-3 flex flex-col justify-between gap-2 shadow-lg"
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => {
+                        onClose();
+                        onPlayArena({ ...arena, entryFee: entry, prize });
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          onClose();
+                          onPlayArena({ ...arena, entryFee: entry, prize });
+                        }
+                      }}
+                      className="rounded-2xl border-2 border-white/25 p-3 flex flex-col justify-between gap-2 shadow-lg cursor-pointer hover:border-emerald-300/80 transition"
                       style={{ background: `linear-gradient(155deg, ${arena.cardFrom}, ${arena.cardTo})` }}
                     >
                       <div className="flex items-start justify-between gap-2">
@@ -360,18 +373,23 @@ export const TableCollectionModal: React.FC<TableCollectionModalProps> = ({
                       </div>
                       <button
                         type="button"
-                        onClick={() => {
+                        onClick={(e) => {
+                          e.stopPropagation();
                           onClose();
                           onPlayArena({ ...arena, entryFee: entry, prize });
                         }}
                         className={`w-full py-2 rounded-xl font-black text-xs flex items-center justify-center gap-1 active:scale-95 transition ${
                           canAfford
                             ? 'bg-emerald-400 text-[#04140d]'
-                            : 'bg-white/20 text-white border border-white/30'
+                            : 'bg-black/45 text-rose-100 border border-rose-300/45'
                         }`}
                       >
-                        <Play className="w-3.5 h-3.5 fill-current" />
-                        {canAfford ? `Play ${arena.ringBadge}` : 'Play Practice'}
+                        {canAfford ? (
+                          <Play className="w-3.5 h-3.5 fill-current" />
+                        ) : (
+                          <Lock className="w-3 h-3" />
+                        )}
+                        {canAfford ? 'START MATCH' : `Need ${formatChips(entry - stats.coins)}`}
                       </button>
                     </div>
                   );

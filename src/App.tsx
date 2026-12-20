@@ -786,8 +786,48 @@ export function App() {
       };
 
       if (statsRef.current.coins < safeArena.entryFee) {
-        showToast(`Need ${formatChips(safeArena.entryFee)} coins — launched Free Practice!`);
-        startMatch({ mode: 'practice', tour: null });
+        setMatchStartState({
+          arena: safeArena,
+          phase: 'locked',
+          statusText: `Need ${formatChips(safeArena.entryFee - statsRef.current.coins)} more coins to enter ${safeArena.name}.`,
+          elapsedSec: 0,
+          isOnline: false,
+        });
+        return;
+      }
+
+      setMatchStartState({
+        arena: safeArena,
+        phase: 'confirm',
+        statusText: `Review ${safeArena.name} details and tap CONFIRM & PLAY.`,
+        elapsedSec: 0,
+        isOnline: false,
+      });
+    },
+    [clearMatchTimers, disconnectOnlineRoom, matchStartState]
+  );
+
+  const handleConfirmStartMatch = useCallback(
+    (arena: TourArena) => {
+      if (isStartingMatchRef.current) return;
+      clearMatchTimers();
+      disconnectOnlineRoom();
+
+      const safeFee = Number.isFinite(arena.entryFee) && arena.entryFee > 0 ? Math.round(arena.entryFee) : 0;
+      const safeArena: TourArena = {
+        ...arena,
+        entryFee: safeFee,
+        theme: TABLE_THEMES[arena.theme] ? arena.theme : 'royal_purple',
+      };
+
+      if (statsRef.current.coins < safeArena.entryFee) {
+        setMatchStartState({
+          arena: safeArena,
+          phase: 'locked',
+          statusText: `Need ${formatChips(safeArena.entryFee - statsRef.current.coins)} more coins to enter ${safeArena.name}.`,
+          elapsedSec: 0,
+          isOnline: false,
+        });
         return;
       }
 
@@ -811,9 +851,9 @@ export function App() {
             isOnline: false,
           });
         }
-      }, 260);
+      }, 220);
     },
-    [clearMatchTimers, disconnectOnlineRoom, matchStartState, showToast, startMatch]
+    [clearMatchTimers, disconnectOnlineRoom, startMatch]
   );
 
   const executeShotRef = useRef<
@@ -2823,6 +2863,28 @@ export function App() {
           opponentLabel={matchStartState.opponentLabel}
           opponentBadge={matchStartState.opponentBadge}
           isOnlineAttempt={matchStartState.isOnline}
+          onConfirmPlay={() => handleConfirmStartMatch(matchStartState.arena)}
+          onFindOnline={() => {
+            const target = matchStartState.arena;
+            clearMatchTimers();
+            disconnectOnlineRoom();
+            setMatchStartState(null);
+            window.setTimeout(() => {
+              handleFindOnlineArena(target);
+            }, 30);
+          }}
+          onOpenShop={() => {
+            clearMatchTimers();
+            disconnectOnlineRoom();
+            setMatchStartState(null);
+            setActiveModal('shop');
+          }}
+          onStartPractice={() => {
+            clearMatchTimers();
+            disconnectOnlineRoom();
+            setMatchStartState(null);
+            startMatch({ mode: 'practice', tour: null });
+          }}
           onRetry={() => {
             const target = matchStartState.arena;
             const wasOnline = matchStartState.isOnline;
