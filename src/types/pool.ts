@@ -38,7 +38,7 @@ export type BallSpeedMode = 'slow' | 'normal' | 'fast' | 'ultra_fast';
 
 export type BallGroup = 'solid' | 'stripe';
 
-export type CueTier = 'classic' | 'pro' | 'rare' | 'epic' | 'legendary';
+export type CueTier = 'classic' | 'pro' | 'rare' | 'epic' | 'legendary' | 'mythic';
 
 export type CueEffectStyle =
   | 'auto'
@@ -64,6 +64,7 @@ export interface LinkedProviderProfile {
   providerId: string;
   email?: string;
   name?: string;
+  avatarUrl?: string;
   linkedAt: number;
 }
 
@@ -120,6 +121,8 @@ export interface CueDesign {
   inlayColor: string;
   tipColor: string;
   glowColor: string | null;
+  effectStyle?: Exclude<CueEffectStyle, 'auto'>;
+  description?: string;
 }
 
 export interface CueEffectiveStats {

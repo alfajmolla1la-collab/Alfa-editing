@@ -121,26 +121,27 @@ export function resolveEffectiveCueEffect(
     return override;
   }
   if (!cue) return 'golden';
-  if (cue.id === 'cue-royal-reign') return 'crown';
+  if (cue.effectStyle) return cue.effectStyle;
+  if (cue.id === 'cue-royal-reign' || cue.tier === 'mythic') return 'crown';
   if (cue.tier === 'classic') return 'none';
 
   const name = cue.name.toLowerCase();
-  if (name.includes('inferno') || name.includes('phoenix') || name.includes('dragonfire') || name.includes('crimson')) {
+  if (name.includes('inferno') || name.includes('phoenix') || name.includes('dragonfire') || name.includes('crimson') || name.includes('flame')) {
     return 'fire';
   }
-  if (name.includes('volt') || name.includes('tempest') || name.includes('storm') || name.includes('hyperion')) {
+  if (name.includes('volt') || name.includes('tempest') || name.includes('storm') || name.includes('hyperion') || name.includes('thunder')) {
     return 'lightning';
   }
-  if (name.includes('frost') || name.includes('glacier') || name.includes('diamond') || name.includes('sapphire') || name.includes('aether')) {
+  if (name.includes('frost') || name.includes('glacier') || name.includes('diamond') || name.includes('sapphire') || name.includes('aether') || name.includes('ice')) {
     return 'diamond';
   }
-  if (name.includes('aurora') || name.includes('infinity') || name.includes('mirage') || name.includes('nebula')) {
+  if (name.includes('aurora') || name.includes('infinity') || name.includes('mirage') || name.includes('nebula') || name.includes('galaxy')) {
     return 'rainbow';
   }
   if (name.includes('sovereign') || name.includes('monarch') || name.includes('supreme') || name.includes('reign') || name.includes('crown')) {
     return 'crown';
   }
-  if (name.includes('phantom') || name.includes('spectre') || name.includes('eclipse') || name.includes('celestial')) {
+  if (name.includes('phantom') || name.includes('spectre') || name.includes('eclipse') || name.includes('celestial') || name.includes('cyber') || name.includes('shadow')) {
     return 'neon';
   }
 

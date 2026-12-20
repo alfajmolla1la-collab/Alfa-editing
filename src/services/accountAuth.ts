@@ -12,6 +12,7 @@ export interface AuthSessionStatus {
   provider?: AuthProviderId;
   email?: string;
   name?: string;
+  avatarUrl?: string;
   uid?: string;
   linkedProviders?: LinkedProviders;
   restoredStats?: Partial<PlayerStats> | null;
@@ -108,24 +109,58 @@ export async function recoverAccountByUid(uid: string): Promise<{
 
 export async function requestOAuthUrl(
   provider: AuthProviderId,
-  linkUid?: string
+  linkUid?: string,
+  opts?: { switchAccount?: boolean }
 ): Promise<{ url?: string; error?: string; setupRequired?: boolean; envVars?: string[] }> {
-  const qs = linkUid ? `?linkUid=${encodeURIComponent(linkUid)}` : '';
-  const res = await fetch(`/api/auth/${provider}/url${qs}`, { credentials: 'include' });
-  const data = (await res.json()) as {
-    url?: string;
-    error?: string;
-    setupRequired?: boolean;
-    envVars?: string[];
-  };
-  if (!res.ok || !data.url) {
-    return {
-      error: data.error || `${provider} OAuth is not configured yet.`,
-      setupRequired: Boolean(data.setupRequired),
-      envVars: data.envVars,
+  const params = new URLSearchParams();
+  if (linkUid && !opts?.switchAccount) params.set('linkUid', linkUid);
+  if (opts?.switchAccount) params.set('switchAccount', '1');
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  try {
+    const res = await fetch(`/api/auth/${provider}/url${qs}`, { credentials: 'include' });
+    const data = (await res.json()) as {
+      url?: string;
+      error?: string;
+      setupRequired?: boolean;
+      envVars?: string[];
     };
+    if (!res.ok || !data.url) {
+      return {
+        error: data.error || `${provider === 'facebook' ? 'Facebook' : 'Google'} login is not configured yet.`,
+        setupRequired: Boolean(data.setupRequired),
+        envVars: data.envVars,
+      };
+    }
+    return { url: data.url };
+  } catch {
+    return { error: 'Could not reach the authentication server. Check your connection and retry.' };
   }
-  return { url: data.url };
+}
+
+export async function unlinkOAuthProvider(provider: AuthProviderId): Promise<{
+  ok: boolean;
+  linkedProviders?: LinkedProviders;
+  error?: string;
+}> {
+  try {
+    const res = await fetch('/api/auth/unlink', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider }),
+    });
+    const data = (await res.json()) as {
+      ok?: boolean;
+      linkedProviders?: LinkedProviders;
+      error?: string;
+    };
+    if (!res.ok || !data.ok) {
+      return { ok: false, error: data.error || 'Could not disconnect provider.' };
+    }
+    return { ok: true, linkedProviders: data.linkedProviders };
+  } catch {
+    return { ok: false, error: 'Network error while disconnecting account.' };
+  }
 }
 
 export async function logoutAuthSession(): Promise<boolean> {

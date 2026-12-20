@@ -20,6 +20,8 @@ import {
   LogOut,
   Search,
   CircleDot,
+  Users,
+  Unlink,
 } from 'lucide-react';
 import { GameSettings, PlayerStats } from '../../types/pool';
 import {
@@ -31,7 +33,13 @@ import {
   TROPHY_MILESTONES,
   xpRequiredForLevel,
 } from '../../game/tourCatalog';
-import { computeGlobalCollectionPower, CUE_CATALOG, getCueById } from '../../game/cueCatalog';
+import {
+  computeGlobalCollectionPower,
+  CUE_CATALOG,
+  CUE_TIER_META,
+  getCueById,
+  getEffectiveCueStats,
+} from '../../game/cueCatalog';
 import { exportProgressJson, formatChips, parseImportedProgress } from '../../services/poolStorage';
 import {
   AuthProviderId,
@@ -43,6 +51,7 @@ import {
   recoverAccountByUid,
   requestOAuthUrl,
   syncStatsWithServer,
+  unlinkOAuthProvider,
 } from '../../services/accountAuth';
 import { TableRingBadge } from './TableRingBadge';
 
@@ -84,10 +93,57 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
   const [customTab, setCustomTab] = useState<'none' | 'avatar' | 'banner' | 'frame'>('none');
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
   const [providers, setProviders] = useState<ProviderAvailability | null>(null);
-  const [authBusy, setAuthBusy] = useState<AuthProviderId | 'sync' | 'recover' | 'logout' | null>(null);
-  const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [authBusy, setAuthBusy] = useState<AuthProviderId | 'sync' | 'recover' | 'logout' | 'switch' | 'unlink' | null>(null);
+  const [authNotice, setAuthNotice] = useState<{ tone: 'ok' | 'error' | 'info'; text: string } | null>(null);
   const [authSessionActive, setAuthSessionActive] = useState(false);
+  const [activeProvider, setActiveProvider] = useState<AuthProviderId | null>(null);
   const [recoverUidInput, setRecoverUidInput] = useState('');
+  const [socialPhotoFailed, setSocialPhotoFailed] = useState(false);
+
+  const applyAuthenticatedStatus = async (
+    providerHint?: string,
+    preferCloudName?: boolean
+  ) => {
+    const st = await fetchAuthStatus();
+    if (!st.authenticated) return false;
+    setAuthSessionActive(true);
+    setActiveProvider(st.provider ?? null);
+    const label =
+      (st.provider ?? providerHint) === 'facebook' ? 'Facebook' : 'Google';
+    if (st.restoredStats && onRestoreMergedStats) {
+      onRestoreMergedStats(
+        {
+          ...st.restoredStats,
+          linkedProviders: st.linkedProviders ?? st.restoredStats.linkedProviders,
+        },
+        `${label} account`
+      );
+      // Immediately back up local richer stats to the linked server record so nothing is ever lost
+      const serverMatches = Number(st.restoredStats.matchesPlayed) || 0;
+      const serverLevel = Number(st.restoredStats.level) || 1;
+      if (stats.matchesPlayed > serverMatches || stats.level > serverLevel) {
+        syncStatsWithServer({
+          ...stats,
+          uid: st.uid || stats.uid,
+          linkedProviders: st.linkedProviders ?? stats.linkedProviders,
+        }).catch(() => {});
+      }
+    }
+    if (
+      st.name &&
+      (preferCloudName ||
+        !settings.player1Name ||
+        settings.player1Name === 'Alfaj' ||
+        settings.player1Name === 'Player')
+    ) {
+      onUpdateName(st.name.slice(0, 14));
+    }
+    setAuthNotice({
+      tone: 'ok',
+      text: `Signed in with ${label}${st.name ? ` (${st.name})` : ''}! Old account data restored & ID preserved.`,
+    });
+    return true;
+  };
 
   useEffect(() => {
     let alive = true;
@@ -98,8 +154,15 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
       if (!alive) return;
       if (st.authenticated) {
         setAuthSessionActive(true);
+        setActiveProvider(st.provider ?? null);
         if (st.restoredStats && onRestoreMergedStats) {
-          onRestoreMergedStats(st.restoredStats, `${st.provider ?? 'Account'} cloud sync`);
+          onRestoreMergedStats(
+            {
+              ...st.restoredStats,
+              linkedProviders: st.linkedProviders ?? st.restoredStats.linkedProviders,
+            },
+            `${st.provider === 'facebook' ? 'Facebook' : 'Google'} cloud sync`
+          );
         }
       }
     });
@@ -115,54 +178,63 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
       const msg = event.data as { type?: string; provider?: string; error?: string };
       if (msg.type === 'OAUTH_AUTH_SUCCESS') {
         setAuthBusy(null);
-        setAuthSessionActive(true);
-        const st = await fetchAuthStatus();
-        if (st.authenticated && st.restoredStats && onRestoreMergedStats) {
-          onRestoreMergedStats(st.restoredStats, `${msg.provider ?? 'Account'} login`);
-        }
-        setAuthNotice(
-          `Connected with ${msg.provider === 'facebook' ? 'Facebook' : 'Google'}! Permanent ID preserved.`
-        );
+        await applyAuthenticatedStatus(msg.provider, true);
       } else if (msg.type === 'OAUTH_AUTH_ERROR') {
         setAuthBusy(null);
-        setAuthNotice(msg.error || 'Sign-in could not be completed.');
+        setAuthNotice({
+          tone: 'error',
+          text: msg.error || 'Login failed. Please check permissions and try again.',
+        });
       }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [onRestoreMergedStats]);
+  });
 
-  const handleOAuthConnect = async (provider: AuthProviderId) => {
+  const handleOAuthConnect = async (
+    provider: AuthProviderId,
+    opts?: { switchAccount?: boolean }
+  ) => {
     setAuthNotice(null);
-    setAuthBusy(provider);
-    const res = await requestOAuthUrl(provider, stats.uid);
+    setAuthBusy(opts?.switchAccount ? 'switch' : provider);
+    const res = await requestOAuthUrl(provider, stats.uid, opts);
     if (!res.url) {
       setAuthBusy(null);
+      const callbackUrl = `${window.location.origin}/auth/${provider}/callback`;
       if (res.setupRequired && res.envVars) {
-        setAuthNotice(
-          `${provider === 'google' ? 'Google' : 'Facebook'} sign-in needs server env vars: ${res.envVars.join(' & ')}.`
-        );
+        setAuthNotice({
+          tone: 'error',
+          text: `${provider === 'facebook' ? 'Facebook' : 'Google'} Login needs server secrets ${res.envVars.join(' & ')} and callback URL ${callbackUrl}`,
+        });
       } else {
-        setAuthNotice(res.error || 'Sign-in unavailable.');
+        setAuthNotice({
+          tone: 'error',
+          text: res.error || 'Sign-in unavailable right now.',
+        });
       }
       return;
     }
     const popup = window.open(
       res.url,
       `8bk_oauth_${provider}`,
-      'width=520,height=640,menubar=no,toolbar=no,status=no'
+      'width=520,height=660,menubar=no,toolbar=no,status=no'
     );
     if (!popup) {
       setAuthBusy(null);
-      setAuthNotice('Popup blocked by browser. Please allow popups and retry.');
+      setAuthNotice({
+        tone: 'error',
+        text: 'Popup blocked by browser. Please allow popups for this site and tap again.',
+      });
       return;
     }
-    const timer = window.setInterval(() => {
+    const timer = window.setInterval(async () => {
       if (popup.closed) {
         window.clearInterval(timer);
-        setAuthBusy((cur) => (cur === provider ? null : cur));
+        setAuthBusy(null);
+        // Re-check session status in case COOP severed window.opener
+        await applyAuthenticatedStatus(provider, Boolean(opts?.switchAccount));
       }
-    }, 600);
+    }, 650);
   };
 
   const handleSyncNow = async () => {
@@ -171,17 +243,29 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
     const res = await syncStatsWithServer(stats);
     setAuthBusy(null);
     if (res.ok && res.mergedStats && onRestoreMergedStats) {
-      onRestoreMergedStats(res.mergedStats, 'Server sync');
-      setAuthNotice('Progress synced safely with server (Permanent ID preserved).');
+      onRestoreMergedStats(
+        {
+          ...res.mergedStats,
+          linkedProviders: res.linkedProviders ?? res.mergedStats.linkedProviders,
+        },
+        'Server sync'
+      );
+      setAuthNotice({
+        tone: 'ok',
+        text: 'Progress synced safely with server (Permanent ID, coins, diamonds & cues preserved).',
+      });
     } else {
-      setAuthNotice(res.error || 'Could not sync right now.');
+      setAuthNotice({ tone: 'error', text: res.error || 'Could not sync right now.' });
     }
   };
 
   const handleRecoverByUid = async () => {
     const clean = recoverUidInput.trim();
     if (!clean) {
-      setAuthNotice('Enter your Permanent Player ID to restore progress.');
+      setAuthNotice({
+        tone: 'error',
+        text: 'Enter your Permanent Player ID (e.g., 8BK-12345678) to restore your old account.',
+      });
       return;
     }
     setAuthBusy('recover');
@@ -189,11 +273,23 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
     const res = await recoverAccountByUid(clean);
     setAuthBusy(null);
     if (res.found && res.stats && onRestoreMergedStats) {
-      onRestoreMergedStats(res.stats, `ID ${clean}`);
-      setAuthNotice(`Restored progress for ${clean}!`);
+      onRestoreMergedStats(
+        {
+          ...res.stats,
+          linkedProviders: res.linkedProviders ?? res.stats.linkedProviders,
+        },
+        `ID ${clean}`
+      );
+      setAuthNotice({
+        tone: 'ok',
+        text: `Restored existing account ${clean}! All saved coins, diamonds, cues & match history merged safely.`,
+      });
       setRecoverUidInput('');
     } else {
-      setAuthNotice(res.error || `No saved server record found for ${clean}.`);
+      setAuthNotice({
+        tone: 'error',
+        text: res.error || `No saved server record found for ${clean}.`,
+      });
     }
   };
 
@@ -202,12 +298,42 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
     await logoutAuthSession();
     setAuthBusy(null);
     setAuthSessionActive(false);
-    setAuthNotice('Signed out from cloud session. Local progress stays safe on device.');
+    setActiveProvider(null);
+    setAuthNotice({
+      tone: 'info',
+      text: 'Logged out of cloud session. Your local progress stays safe on this device.',
+    });
+  };
+
+  const handleUnlink = async (provider: AuthProviderId) => {
+    setAuthBusy('unlink');
+    const res = await unlinkOAuthProvider(provider);
+    setAuthBusy(null);
+    if (res.ok && onRestoreMergedStats) {
+      onRestoreMergedStats({ linkedProviders: res.linkedProviders ?? {} }, `${provider} unlinked`);
+      setAuthNotice({
+        tone: 'info',
+        text: `Disconnected ${provider === 'facebook' ? 'Facebook' : 'Google'}. Your game progress & Player ID were kept.`,
+      });
+    } else {
+      setAuthNotice({ tone: 'error', text: res.error || 'Could not disconnect provider.' });
+    }
   };
 
   const avatar = AVATAR_OPTIONS.find((a) => a.id === stats.avatarId) ?? AVATAR_OPTIONS[0];
+  const socialPhoto =
+    stats.linkedProviders?.facebook?.avatarUrl ||
+    stats.linkedProviders?.google?.avatarUrl ||
+    null;
+  useEffect(() => {
+    setSocialPhotoFailed(false);
+  }, [socialPhoto]);
   const banner = PROFILE_BANNERS.find((b) => b.id === stats.bannerId) ?? PROFILE_BANNERS[0];
   const frame = PROFILE_FRAMES.find((f) => f.id === stats.frameId) ?? PROFILE_FRAMES[0];
+  const equippedCue = getCueById(stats.equippedCueId);
+  const equippedCueLevel = stats.cueLevels[equippedCue.id] ?? 1;
+  const equippedCueEff = getEffectiveCueStats(equippedCue, equippedCueLevel);
+  const equippedCueTierMeta = CUE_TIER_META[equippedCue.tier];
   const equippedRing = stats.equippedRingId
     ? TOUR_ARENAS.find((a) => a.id === stats.equippedRingId) ??
       SPECIAL_RINGS.find((r) => r.id === stats.equippedRingId) ??
@@ -223,8 +349,8 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
       : '0.0';
   const gcp = computeGlobalCollectionPower(stats.cueLevels);
   const ownedCues = Object.keys(stats.cueLevels).map((id) => getCueById(id));
-  const totalLegendary = CUE_CATALOG.filter((c) => c.tier === 'legendary').length;
-  const ownedLegendary = ownedCues.filter((c) => c.tier === 'legendary').length;
+  const totalLegendary = CUE_CATALOG.filter((c) => c.tier === 'legendary' || c.tier === 'mythic').length;
+  const ownedLegendary = ownedCues.filter((c) => c.tier === 'legendary' || c.tier === 'mythic').length;
 
   const handleExportBackup = () => {
     try {
@@ -362,7 +488,15 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
                       boxShadow: `0 0 24px ${frame.glow}`,
                     }}
                   >
-                    {avatar.imageUrl ? (
+                    {socialPhoto && !socialPhotoFailed ? (
+                      <img
+                        src={socialPhoto}
+                        alt={settings.player1Name || 'Player'}
+                        referrerPolicy="no-referrer"
+                        onError={() => setSocialPhotoFailed(true)}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : avatar.imageUrl ? (
                       <img
                         src={avatar.imageUrl}
                         alt={avatar.label}
@@ -550,7 +684,61 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
                 <div className="w-full px-2.5 py-1 rounded-lg bg-white/[0.04] text-[10px] font-mono text-white/55 mb-2 truncate">
                   SID: {stats.sid}
                 </div>
-                <div className="text-[9px] text-white/40 mt-auto">8 Ball King v8.0</div>
+                {/* Equipped Cue Display on Profile */}
+                <button
+                  type="button"
+                  onClick={onOpenCues}
+                  className="w-full rounded-xl bg-black/40 border border-amber-400/30 p-2 mb-2 text-left hover:border-amber-300/70 transition active:scale-[0.98]"
+                >
+                  <div className="flex items-center justify-between gap-1 mb-1">
+                    <span className="text-[8px] font-black uppercase tracking-wider text-amber-300">
+                      Equipped Cue
+                    </span>
+                    <span
+                      className={`text-[7.5px] font-black uppercase px-1 py-0.5 rounded ${equippedCueTierMeta.badgeBg} ${equippedCueTierMeta.badgeText}`}
+                    >
+                      {equippedCueTierMeta.label} · LV {equippedCueLevel}
+                    </span>
+                  </div>
+                  <div className="text-[10px] font-extrabold text-white truncate mb-1">
+                    {equippedCue.name}
+                  </div>
+                  <div
+                    className="w-full h-2.5 flex items-center"
+                    style={
+                      equippedCue.glowColor
+                        ? { filter: `drop-shadow(0 0 6px ${equippedCue.glowColor})` }
+                        : undefined
+                    }
+                  >
+                    <div className="w-1 h-1.5 rounded-l-sm shrink-0" style={{ backgroundColor: equippedCue.tipColor }} />
+                    <div className="w-1 h-1.5 bg-[#f5e6c4] shrink-0" />
+                    <div
+                      className="flex-1 h-1.5"
+                      style={{
+                        background: `linear-gradient(to bottom, ${equippedCue.shaftColor}, ${equippedCue.shaftShade})`,
+                      }}
+                    />
+                    <div className="w-2 h-2 shrink-0" style={{ backgroundColor: equippedCue.collarColor }} />
+                    <div
+                      className="w-[44%] h-2 rounded-r-sm relative overflow-hidden shrink-0"
+                      style={{
+                        background: `linear-gradient(to bottom, ${equippedCue.buttPrimary}, ${equippedCue.buttSecondary})`,
+                      }}
+                    >
+                      <div className="absolute left-[30%] inset-y-0 w-1" style={{ backgroundColor: equippedCue.inlayColor }} />
+                      <div className="absolute right-0 inset-y-0 w-1.5" style={{ backgroundColor: equippedCue.inlayColor }} />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1 mt-1.5 text-[7.5px] font-mono text-white/75 text-center">
+                    <span>PWR {equippedCueEff.force}</span>
+                    <span>AIM {equippedCueEff.aim}</span>
+                    <span>SPN {equippedCueEff.spin}</span>
+                    <span>TME {equippedCueEff.time}</span>
+                  </div>
+                </button>
+
+                <div className="text-[9px] text-white/40 mt-auto">8 Ball King v8.1</div>
               </div>
             </div>
 
@@ -640,7 +828,7 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
                       Link Google or Facebook to keep your Permanent Player ID, coins, rings, and history safe.
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
                       disabled={authBusy !== null}
@@ -650,6 +838,27 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
                       <RefreshCw className={`w-3 h-3 ${authBusy === 'sync' ? 'animate-spin' : ''}`} />
                       Sync
                     </button>
+                    <button
+                      type="button"
+                      disabled={authBusy !== null}
+                      onClick={() => handleOAuthConnect(activeProvider ?? 'facebook', { switchAccount: true })}
+                      className="flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-[10px] font-black text-sky-200 active:scale-95 transition disabled:opacity-50"
+                    >
+                      <Users className="w-3 h-3" />
+                      Switch Account
+                    </button>
+                    {authSessionActive && activeProvider && (
+                      <button
+                        type="button"
+                        disabled={authBusy !== null}
+                        onClick={() => handleUnlink(activeProvider)}
+                        className="flex items-center gap-1 px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-[10px] font-black text-white/80 active:scale-95 transition disabled:opacity-50"
+                        title="Disconnect social login while keeping your game progress"
+                      >
+                        <Unlink className="w-3 h-3" />
+                        Unlink
+                      </button>
+                    )}
                     {authSessionActive && (
                       <button
                         type="button"
@@ -766,23 +975,36 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
                   )}
                 </div>
 
-                {(authNotice || backupNotice) && (
+                {authNotice && (
+                  <div
+                    className={`rounded-lg px-2.5 py-1.5 text-[10px] font-bold border ${
+                      authNotice.tone === 'error'
+                        ? 'bg-rose-950/60 border-rose-400/45 text-rose-200'
+                        : authNotice.tone === 'ok'
+                        ? 'bg-emerald-950/55 border-emerald-400/45 text-emerald-200'
+                        : 'bg-sky-950/50 border-sky-400/40 text-sky-200'
+                    }`}
+                  >
+                    {authNotice.text}
+                  </div>
+                )}
+                {backupNotice && (
                   <div className="text-[10px] font-bold text-amber-200 px-1">
-                    {authNotice || backupNotice}
+                    {backupNotice}
                   </div>
                 )}
               </div>
 
-              {/* Legendary Cue Collection Spotlight */}
-              <div className="rounded-xl bg-gradient-to-r from-fuchsia-950/75 to-indigo-950/75 border border-fuchsia-400/35 p-2.5 flex items-center justify-between gap-2">
+              {/* Legendary & Mythic Dragon Cue Collection Spotlight */}
+              <div className="rounded-xl bg-gradient-to-r from-fuchsia-950/75 via-rose-950/55 to-indigo-950/75 border border-amber-400/40 p-2.5 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
                   <Crown className="w-5 h-5 text-amber-300 shrink-0" />
                   <div>
                     <div className="text-xs font-extrabold text-amber-200">
-                      Legendary Cue Collection: {ownedLegendary}/{totalLegendary}
+                      Dragon, Legendary & Mythic Cues: {ownedLegendary}/{totalLegendary}
                     </div>
                     <div className="text-[10px] text-white/65">
-                      Unlock animated Legendary cues via Pool Pass & Cue Shop
+                      Dragon Fire, Ice/Golden/Shadow/Thunder Dragon, Phoenix, Galaxy, Diamond Royal & more ({CUE_CATALOG.length} total)
                     </div>
                   </div>
                 </div>

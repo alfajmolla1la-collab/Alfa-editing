@@ -20,9 +20,11 @@ interface CueCollectionModalProps {
   onUpgradeCue: (cue: CueDesign) => void;
 }
 
-const FILTERS: { id: 'all' | 'owned' | CueTier; label: string }[] = [
-  { id: 'all', label: 'All (108)' },
+const FILTERS: { id: 'all' | 'owned' | 'dragon' | CueTier; label: string }[] = [
+  { id: 'all', label: `All (${CUE_CATALOG.length})` },
+  { id: 'mythic', label: '🔥 Mythic' },
   { id: 'legendary', label: '★ Legendary' },
+  { id: 'dragon', label: '🐉 Dragon' },
   { id: 'epic', label: 'Epic' },
   { id: 'rare', label: 'Rare' },
   { id: 'pro', label: 'Pro' },
@@ -31,12 +33,17 @@ const FILTERS: { id: 'all' | 'owned' | CueTier; label: string }[] = [
 ];
 
 const CueStickPreview: React.FC<{ cue: CueDesign; compact?: boolean }> = ({ cue, compact }) => {
+  const isHighGlow = cue.tier === 'mythic' || cue.tier === 'legendary';
   return (
     <div
-      className={`relative w-full flex items-center ${compact ? 'h-4' : 'h-6'}`}
+      className={`relative w-full flex items-center ${compact ? 'h-4' : 'h-6'} ${isHighGlow && !compact ? 'animate-pulse' : ''}`}
       style={
         cue.glowColor
-          ? { filter: `drop-shadow(0 0 ${cue.tier === 'legendary' ? '9px' : '6px'} ${cue.glowColor})` }
+          ? {
+              filter: `drop-shadow(0 0 ${
+                cue.tier === 'mythic' ? '12px' : cue.tier === 'legendary' ? '9px' : '6px'
+              } ${cue.glowColor})`,
+            }
           : undefined
       }
     >
@@ -110,7 +117,7 @@ export const CueCollectionModal: React.FC<CueCollectionModalProps> = ({
   onBuyCue,
   onUpgradeCue,
 }) => {
-  const [filter, setFilter] = useState<'all' | 'owned' | CueTier>('all');
+  const [filter, setFilter] = useState<'all' | 'owned' | 'dragon' | CueTier>('all');
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string>(initialCueId || stats.equippedCueId);
   const [equipFlashId, setEquipFlashId] = useState<string | null>(null);
@@ -122,7 +129,8 @@ export const CueCollectionModal: React.FC<CueCollectionModalProps> = ({
     const q = query.trim().toLowerCase();
     return CUE_CATALOG.filter((c) => {
       if (filter === 'owned' && !(c.id in stats.cueLevels)) return false;
-      if (filter !== 'all' && filter !== 'owned' && c.tier !== filter) return false;
+      if (filter === 'dragon' && !c.name.toLowerCase().includes('dragon')) return false;
+      if (filter !== 'all' && filter !== 'owned' && filter !== 'dragon' && c.tier !== filter) return false;
       if (q && !c.name.toLowerCase().includes(q) && !c.tier.includes(q)) return false;
       return true;
     });
@@ -156,7 +164,7 @@ export const CueCollectionModal: React.FC<CueCollectionModalProps> = ({
           <div className="flex items-center gap-3">
             <div>
               <h2 className="font-['Outfit'] text-base sm:text-lg font-black leading-none">
-                Cue Collection <span className="text-amber-300">({ownedCount}/108)</span>
+                Cue Collection <span className="text-amber-300">({ownedCount}/{CUE_CATALOG.length})</span>
               </h2>
               <p className="text-[10px] text-white/60 mt-0.5">
                 Upgrade cues to boost real Force, Aim Line & Spin physics
@@ -276,10 +284,13 @@ export const CueCollectionModal: React.FC<CueCollectionModalProps> = ({
                   )}
                 </div>
                 <span className="text-[10px] font-mono text-white/55">
-                  Cue #{selectedCue.index} / 108
+                  Cue #{selectedCue.index} / {CUE_CATALOG.length}
                 </span>
               </div>
               <h3 className="font-['Outfit'] text-lg font-black">{selectedCue.name}</h3>
+              {selectedCue.description && (
+                <p className="text-[10px] text-white/65 mt-0.5">{selectedCue.description}</p>
+              )}
               <div
                 className={`my-3 px-3 py-4 rounded-xl bg-gradient-to-br from-[#0e3f25] to-[#061e12] border transition-all duration-300 ${
                   equipFlashId === selectedCue.id

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Trophy,
   Target,
@@ -20,7 +20,7 @@ import {
   TOUR_ARENAS,
   xpRequiredForLevel,
 } from '../../game/tourCatalog';
-import { computeGlobalCollectionPower } from '../../game/cueCatalog';
+import { computeGlobalCollectionPower, CUE_CATALOG } from '../../game/cueCatalog';
 import { formatChips } from '../../services/poolStorage';
 import { TableRingBadge } from './TableRingBadge';
 
@@ -57,6 +57,14 @@ export const LobbyTopBar: React.FC<LobbyTopBarProps> = ({
       SPECIAL_RINGS.find((r) => r.id === stats.equippedRingId) ??
       null
     : null;
+  const socialPhoto =
+    stats.linkedProviders?.facebook?.avatarUrl ||
+    stats.linkedProviders?.google?.avatarUrl ||
+    null;
+  const [socialPhotoFailed, setSocialPhotoFailed] = useState(false);
+  useEffect(() => {
+    setSocialPhotoFailed(false);
+  }, [socialPhoto]);
 
   return (
     <header className="h-11 sm:h-13 shrink-0 pl-safe pr-safe flex items-center justify-between gap-1.5 bg-gradient-to-b from-[#4c2f6e] via-[#34204f] to-[#1e1233] border-b border-white/15 shadow-lg z-20 overflow-x-auto no-scrollbar">
@@ -89,7 +97,15 @@ export const LobbyTopBar: React.FC<LobbyTopBarProps> = ({
               boxShadow: `0 0 10px ${frame.glow}`,
             }}
           >
-            {avatar.imageUrl ? (
+            {socialPhoto && !socialPhotoFailed ? (
+              <img
+                src={socialPhoto}
+                alt={settings.player1Name || 'Player'}
+                referrerPolicy="no-referrer"
+                onError={() => setSocialPhotoFailed(true)}
+                className="w-full h-full object-cover"
+              />
+            ) : avatar.imageUrl ? (
               <img
                 src={avatar.imageUrl}
                 alt={avatar.label}
@@ -152,7 +168,7 @@ export const LobbyTopBar: React.FC<LobbyTopBarProps> = ({
           <div className="flex flex-col items-start leading-none">
             <span className="text-[11px] font-black tracking-tight">Cues</span>
             <span className="text-[8px] font-extrabold text-[#451a03]/85">
-              {ownedCount}/108
+              {ownedCount}/{CUE_CATALOG.length}
             </span>
           </div>
           <span className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-[#2b1702] text-amber-300 text-[9px] font-black">

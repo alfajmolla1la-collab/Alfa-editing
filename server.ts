@@ -16,6 +16,7 @@ import {
   isAllowedRequestOrigin,
   parseCookieHeader,
   renderOAuthCallbackHtml,
+  sanitizeHttpsUrl,
   saveOAuthSession,
 } from './server/oauthHelpers.ts';
 import {
@@ -203,17 +204,25 @@ async function startServer() {
 
       const infoResp = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
         headers: { Authorization: `Bearer ${tokenData.access_token}` },
+        signal: AbortSignal.timeout(10000),
       });
-      const profile = (await infoResp.json()) as { sub?: string; email?: string; name?: string };
+      const profile = (await infoResp.json()) as {
+        sub?: string;
+        email?: string;
+        name?: string;
+        picture?: string;
+      };
       if (!infoResp.ok || !profile.sub) {
         throw new Error('Could not read Google profile');
       }
+      const avatarUrl = sanitizeHttpsUrl(profile.picture);
 
       const record = resolveOrLinkOAuthAccount({
         provider: 'google',
         providerUserId: profile.sub,
         email: profile.email,
         name: profile.name,
+        avatarUrl,
         linkUid: verified.linkUid,
       });
 
@@ -223,6 +232,7 @@ async function startServer() {
         providerUserId: profile.sub,
         email: profile.email,
         name: profile.name,
+        avatarUrl,
         playerUid: record.uid,
       });
       res.cookie(SESSION_COOKIE_NAME, sessionId, {
@@ -232,7 +242,7 @@ async function startServer() {
       res.type('html').send(renderOAuthCallbackHtml(true, 'google'));
     } catch (err) {
       console.error('Google OAuth callback error:', err);
-      res.status(500).type('html').send(renderOAuthCallbackHtml(false, 'google', 'Google authentication failed'));
+      res.status(500).type('html').send(renderOAuthCallbackHtml(false, 'google', 'Google authentication failed. Please try again.'));
     }
   });
 
@@ -248,7 +258,9 @@ async function startServer() {
       });
       return;
     }
-    const linkUid = typeof req.query['linkUid'] === 'string' ? req.query['linkUid'] : undefined;
+    const switchAccount = req.query['switchAccount'] === '1';
+    const linkUid =
+      !switchAccount && typeof req.query['linkUid'] === 'string' ? req.query['linkUid'] : undefined;
     const { state, nonce } = createOAuthState('facebook', linkUid);
     res.cookie(STATE_COOKIE_NAME, nonce, {
       httpOnly: true,
@@ -264,6 +276,9 @@ async function startServer() {
       scope: 'public_profile,email',
       state,
     });
+    if (switchAccount) {
+      params.set('auth_type', 'rerequest');
+    }
     res.json({ url: `https://www.facebook.com/v20.0/dialog/oauth?${params.toString()}` });
   });
 
@@ -271,6 +286,8 @@ async function startServer() {
   app.get(['/auth/facebook/callback', '/auth/facebook/callback/'], async (req, res) => {
     const cookies = parseCookieHeader(req.headers.cookie);
     const error = typeof req.query['error'] === 'string' ? req.query['error'] : undefined;
+    const errorDesc =
+      typeof req.query['error_description'] === 'string' ? req.query['error_description'] : undefined;
     const code = typeof req.query['code'] === 'string' ? req.query['code'] : undefined;
     const state = typeof req.query['state'] === 'string' ? req.query['state'] : undefined;
     res.clearCookie(STATE_COOKIE_NAME, {
@@ -282,7 +299,11 @@ async function startServer() {
 
     const verified = consumeOAuthState('facebook', state, cookies[STATE_COOKIE_NAME]);
     if (error || !code || !verified.ok) {
-      res.status(400).type('html').send(renderOAuthCallbackHtml(false, 'facebook', error || 'Invalid OAuth state'));
+      const msg =
+        error === 'access_denied'
+          ? 'Facebook login was cancelled.'
+          : errorDesc || error || 'Security check expired — please try Facebook login again.';
+      res.status(400).type('html').send(renderOAuthCallbackHtml(false, 'facebook', msg));
       return;
     }
 
@@ -293,25 +314,37 @@ async function startServer() {
         redirect_uri: getRedirectUri('/auth/facebook/callback'),
         code,
       });
-      const tokenResp = await fetch(`https://graph.facebook.com/v20.0/oauth/access_token?${tokenParams.toString()}`);
+      const tokenResp = await fetch(
+        `https://graph.facebook.com/v20.0/oauth/access_token?${tokenParams.toString()}`,
+        { signal: AbortSignal.timeout(10000) }
+      );
       const tokenData = (await tokenResp.json()) as { access_token?: string; error?: { message?: string } };
       if (!tokenResp.ok || !tokenData.access_token) {
-        throw new Error(tokenData.error?.message || 'Facebook token exchange failed');
+        throw new Error(tokenData.error?.message || 'Facebook token exchange failed.');
       }
 
       const infoResp = await fetch(
-        `https://graph.facebook.com/me?fields=id,name,email&access_token=${encodeURIComponent(tokenData.access_token)}`
+        `https://graph.facebook.com/me?fields=id,name,email,picture.type(large)&access_token=${encodeURIComponent(tokenData.access_token)}`,
+        { signal: AbortSignal.timeout(10000) }
       );
-      const profile = (await infoResp.json()) as { id?: string; name?: string; email?: string };
+      const profile = (await infoResp.json()) as {
+        id?: string;
+        name?: string;
+        email?: string;
+        picture?: { data?: { url?: string } };
+        error?: { message?: string };
+      };
       if (!infoResp.ok || !profile.id) {
-        throw new Error('Could not read Facebook profile');
+        throw new Error(profile.error?.message || 'Could not read Facebook profile.');
       }
+      const avatarUrl = sanitizeHttpsUrl(profile.picture?.data?.url);
 
       const record = resolveOrLinkOAuthAccount({
         provider: 'facebook',
         providerUserId: profile.id,
         email: profile.email,
         name: profile.name,
+        avatarUrl,
         linkUid: verified.linkUid,
       });
 
@@ -321,6 +354,7 @@ async function startServer() {
         providerUserId: profile.id,
         email: profile.email,
         name: profile.name,
+        avatarUrl,
         playerUid: record.uid,
       });
       res.cookie(SESSION_COOKIE_NAME, sessionId, {
@@ -329,8 +363,9 @@ async function startServer() {
       });
       res.type('html').send(renderOAuthCallbackHtml(true, 'facebook'));
     } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Facebook authentication failed.';
       console.error('Facebook OAuth callback error:', err);
-      res.status(500).type('html').send(renderOAuthCallbackHtml(false, 'facebook', 'Facebook authentication failed'));
+      res.status(500).type('html').send(renderOAuthCallbackHtml(false, 'facebook', msg));
     }
   });
 
@@ -347,6 +382,7 @@ async function startServer() {
       provider: session.provider,
       email: session.email,
       name: session.name,
+      avatarUrl: session.avatarUrl,
       uid: session.playerUid,
       linkedProviders: record?.linkedProviders ?? {},
       restoredStats: record?.stats ?? null,

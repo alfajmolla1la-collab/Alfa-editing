@@ -8,8 +8,8 @@ export interface StoredPlayerRecord {
   createdAt: number;
   stats: Record<string, unknown>;
   linkedProviders: {
-    google?: { providerId: string; email?: string; name?: string; linkedAt: number };
-    facebook?: { providerId: string; email?: string; name?: string; linkedAt: number };
+    google?: { providerId: string; email?: string; name?: string; avatarUrl?: string; linkedAt: number };
+    facebook?: { providerId: string; email?: string; name?: string; avatarUrl?: string; linkedAt: number };
   };
 }
 
@@ -138,43 +138,60 @@ export function resolveOrLinkOAuthAccount(params: {
   providerUserId: string;
   email?: string;
   name?: string;
+  avatarUrl?: string;
   linkUid?: string;
-}): StoredPlayerRecord {
+}): StoredPlayerRecord & { existed: boolean } {
   const db = loadDb();
   const mapKey = params.provider === 'google' ? 'uidByGoogleId' : 'uidByFacebookId';
   const existingUidForProvider = db[mapKey][params.providerUserId];
   const candidateUid =
     existingUidForProvider ||
-    (params.linkUid && params.linkUid.startsWith('8BK-') ? params.linkUid : `8BK-${Math.floor(10000000 + Math.random() * 89999999)}`);
+    (params.linkUid && params.linkUid.startsWith('8BK-') && params.linkUid !== '8BK-00000000'
+      ? params.linkUid
+      : `8BK-${Math.floor(10000000 + Math.random() * 89999999)}`);
 
   const now = Date.now();
   const existingRecord = db.accountsByUid[candidateUid];
+  const existed = Boolean(existingUidForProvider && existingRecord);
+  const prevLink = existingRecord?.linkedProviders[params.provider];
+  const updatedLink = {
+    providerId: params.providerUserId,
+    email: params.email ?? prevLink?.email,
+    name: params.name ?? prevLink?.name,
+    avatarUrl: params.avatarUrl ?? prevLink?.avatarUrl,
+    linkedAt: prevLink?.linkedAt ?? now,
+  };
+
   const record: StoredPlayerRecord = existingRecord
     ? {
         ...existingRecord,
         updatedAt: now,
+        // NEVER overwrite existing player stats when re-logging into an existing account!
+        stats: {
+          ...existingRecord.stats,
+          uid: existingRecord.uid,
+          linkedProviders: {
+            ...existingRecord.linkedProviders,
+            [params.provider]: updatedLink,
+          },
+        },
         linkedProviders: {
           ...existingRecord.linkedProviders,
-          [params.provider]: {
-            providerId: params.providerUserId,
-            email: params.email,
-            name: params.name,
-            linkedAt: existingRecord.linkedProviders[params.provider]?.linkedAt ?? now,
-          },
+          [params.provider]: updatedLink,
         },
       }
     : {
         uid: candidateUid,
         createdAt: now,
         updatedAt: now,
-        stats: { uid: candidateUid },
-        linkedProviders: {
-          [params.provider]: {
-            providerId: params.providerUserId,
-            email: params.email,
-            name: params.name,
-            linkedAt: now,
+        stats: {
+          uid: candidateUid,
+          linkedProviders: {
+            [params.provider]: updatedLink,
           },
+        },
+        linkedProviders: {
+          [params.provider]: updatedLink,
         },
       };
 
@@ -182,7 +199,7 @@ export function resolveOrLinkOAuthAccount(params: {
   db[mapKey][params.providerUserId] = record.uid;
   db.accountsByUid[record.uid] = record;
   saveDb(db);
-  return record;
+  return { ...record, existed };
 }
 
 export function getAccountByUid(uid: string): StoredPlayerRecord | null {

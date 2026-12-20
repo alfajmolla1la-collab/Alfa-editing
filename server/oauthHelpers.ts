@@ -19,8 +19,20 @@ export interface SessionEntry {
   providerUserId: string;
   email?: string;
   name?: string;
+  avatarUrl?: string;
   playerUid: string;
   expiresAt: number;
+}
+
+export function sanitizeHttpsUrl(raw: unknown): string | undefined {
+  if (typeof raw !== 'string' || !raw.trim()) return undefined;
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol !== 'https:') return undefined;
+    return parsed.toString();
+  } catch {
+    return undefined;
+  }
 }
 
 const globalStore = globalThis as typeof globalThis & {
