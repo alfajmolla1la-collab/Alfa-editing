@@ -18,7 +18,7 @@ interface TableCollectionModalProps {
   onPlayArena: (arena: TourArena) => void;
 }
 
-const FEATURED_TABLES = ['table-200m', 'table-100m', 'table-50m', 'table-10m', 'table-5m', 'table-1m'];
+const FEATURED_TABLES = ['table-1m', 'table-5m', 'table-10m', 'table-50m', 'table-100m', 'table-200m', 'table-500m', 'table-1b'];
 
 export const TableCollectionModal: React.FC<TableCollectionModalProps> = ({
   stats,
@@ -309,8 +309,10 @@ export const TableCollectionModal: React.FC<TableCollectionModalProps> = ({
                 {FEATURED_TABLES.map((id) => {
                   const arena = TOUR_ARENAS.find((a) => a.id === id);
                   if (!arena) return null;
-                  const entry = stats.customEntryFeeByTour[arena.id] ?? arena.entryFee;
-                  const prize = entry * 2;
+                  const entry = arena.isFixed
+                    ? arena.entryFee
+                    : stats.customEntryFeeByTour[arena.id] ?? arena.entryFee;
+                  const prize = arena.isFixed ? arena.prize : entry * 2;
                   const canAfford = stats.coins >= entry;
                   const hasRing = stats.rings.includes(arena.id);
                   return (

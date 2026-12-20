@@ -8,7 +8,7 @@ const STATS_KEY = 'alfaj_pool_stats_v2';
 const PERMANENT_UID_KEY = 'alfaj_permanent_player_id_v1';
 const PERMANENT_SID_KEY = 'alfaj_permanent_session_id_v1';
 const PENDING_ESCROW_KEY = '8bk_pending_escrow_v1';
-const CURRENT_SCHEMA_VERSION = 6;
+const CURRENT_SCHEMA_VERSION = 7;
 
 export interface PendingMatchEscrow {
   matchId: string;
@@ -156,6 +156,9 @@ export const DEFAULT_STATS: PlayerStats = {
   customEntryFeeByTour: {},
   matchHistory: [],
   processedMatchIds: [],
+  claimedInboxIds: [],
+  club: null,
+  unlockedTableSkins: ['royal_purple', 'emerald', 'tour_blue'],
 };
 
 export function loadPoolSettings(): GameSettings {
@@ -187,6 +190,7 @@ export function loadPoolSettings(): GameSettings {
         ? parsed.graphicsQuality!
         : DEFAULT_GAME_SETTINGS.graphicsQuality,
       cuePowerPercent: Math.max(1, Math.min(100, Number(parsed.cuePowerPercent ?? 100))),
+      aimSensitivity: Math.max(0.25, Math.min(2.0, Number(parsed.aimSensitivity ?? 1.0) || 1.0)),
     };
   } catch {
     return { ...DEFAULT_GAME_SETTINGS };
@@ -220,6 +224,9 @@ export function loadPoolStats(): PlayerStats {
         customEntryFeeByTour: {},
         matchHistory: [],
         processedMatchIds: [],
+        claimedInboxIds: [],
+        club: null,
+        unlockedTableSkins: ['royal_purple', 'emerald', 'tour_blue'],
       };
       savePoolStats(fresh);
       return fresh;
@@ -305,6 +312,13 @@ export function loadPoolStats(): PlayerStats {
       processedMatchIds: Array.isArray(parsed.processedMatchIds)
         ? parsed.processedMatchIds.slice(-150)
         : [],
+      claimedInboxIds: Array.isArray(parsed.claimedInboxIds)
+        ? Array.from(new Set(parsed.claimedInboxIds))
+        : [],
+      club: parsed.club && typeof parsed.club.name === 'string' ? parsed.club : null,
+      unlockedTableSkins: Array.isArray(parsed.unlockedTableSkins)
+        ? Array.from(new Set(['royal_purple', 'emerald', 'tour_blue', ...parsed.unlockedTableSkins]))
+        : ['royal_purple', 'emerald', 'tour_blue'],
     };
 
     // Auto-refund any pending escrow left behind by a crash/reload before a paid match started
@@ -335,6 +349,9 @@ export function loadPoolStats(): PlayerStats {
       customEntryFeeByTour: {},
       matchHistory: [],
       processedMatchIds: [],
+      claimedInboxIds: [],
+      club: null,
+      unlockedTableSkins: ['royal_purple', 'emerald', 'tour_blue'],
     };
   }
 }
@@ -388,6 +405,10 @@ export function parseImportedProgress(
     base.cueLevels = { 'cue-001': 1, ...(base.cueLevels || {}) };
     base.matchHistory = Array.isArray(base.matchHistory) ? base.matchHistory.slice(0, 50) : [];
     base.processedMatchIds = Array.isArray(base.processedMatchIds) ? base.processedMatchIds.slice(-150) : [];
+    base.claimedInboxIds = Array.isArray(base.claimedInboxIds) ? base.claimedInboxIds : [];
+    base.unlockedTableSkins = Array.from(
+      new Set(['royal_purple', 'emerald', 'tour_blue', ...(base.unlockedTableSkins || [])])
+    );
     try {
       localStorage.setItem(PERMANENT_UID_KEY, base.uid);
       localStorage.setItem(PERMANENT_SID_KEY, base.sid);
@@ -403,6 +424,7 @@ export function parseImportedProgress(
 export function formatChips(n: number): string {
   const abs = Math.abs(n);
   const sign = n < 0 ? '-' : '';
+  if (abs >= 1_000_000_000) return `${sign}${(abs / 1_000_000_000).toFixed(abs % 1_000_000_000 === 0 ? 0 : 2)}B`;
   if (abs >= 1_000_000) return `${sign}${(abs / 1_000_000).toFixed(abs % 1_000_000 === 0 ? 0 : 1)}M`;
   if (abs >= 1_000) return `${sign}${(abs / 1_000).toFixed(abs % 1_000 === 0 ? 0 : 1)}K`;
   return String(n);

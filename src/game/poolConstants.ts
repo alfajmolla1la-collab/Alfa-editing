@@ -189,6 +189,7 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   graphicsQuality: 'balanced',
   ballSpeed: 'normal',
   cuePowerPercent: 100,
+  aimSensitivity: 1.0,
   soundEnabled: true,
   musicEnabled: false,
   showAimGuide: true,

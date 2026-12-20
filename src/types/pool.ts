@@ -16,7 +16,9 @@ export type LobbyModal =
   | 'seasons'
   | 'events'
   | 'minigames'
-  | 'tables';
+  | 'tables'
+  | 'clubs'
+  | 'inbox';
 
 export type GameMode = 'vs_ai' | 'local_2p' | 'practice' | 'offline';
 
@@ -112,6 +114,8 @@ export interface TourArena {
   ringGem: string;
   ringBadge: string;
   featuredCueId?: string;
+  isFixed?: boolean;
+  minLevel?: number;
 }
 
 export interface ChestSlot {
@@ -193,11 +197,22 @@ export interface GameSettings {
   graphicsQuality: GraphicsQuality;
   ballSpeed: BallSpeedMode;
   cuePowerPercent: number; // 1 to 100
+  aimSensitivity: number; // 0.25 to 2.0
   soundEnabled: boolean;
   musicEnabled: boolean;
   showAimGuide: boolean;
   player1Name: string;
   player2Name: string;
+}
+
+export interface PlayerClub {
+  id: string;
+  name: string;
+  tag: string;
+  badgeColor: string;
+  createdAt: number;
+  memberCount: number;
+  trophies: number;
 }
 
 export interface PlayerStats {
@@ -245,6 +260,9 @@ export interface PlayerStats {
   customEntryFeeByTour: Record<string, number>;
   matchHistory: MatchHistoryRecord[];
   processedMatchIds: string[];
+  claimedInboxIds: string[];
+  club: PlayerClub | null;
+  unlockedTableSkins: TableThemeId[];
 }
 
 export interface GameOverSummary {

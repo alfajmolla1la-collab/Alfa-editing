@@ -9,9 +9,10 @@ import {
   Coins,
   Banknote,
   Shield,
+  Mail,
 } from 'lucide-react';
 import { GameSettings, LobbyModal, PlayerStats } from '../../types/pool';
-import { AVATAR_OPTIONS, PROFILE_FRAMES, xpRequiredForLevel } from '../../game/tourCatalog';
+import { AVATAR_OPTIONS, INBOX_MESSAGES, PROFILE_FRAMES, xpRequiredForLevel } from '../../game/tourCatalog';
 import { computeGlobalCollectionPower } from '../../game/cueCatalog';
 import { formatChips } from '../../services/poolStorage';
 
@@ -40,17 +41,23 @@ export const LobbyTopBar: React.FC<LobbyTopBarProps> = ({
   const xpPct = Math.min(100, Math.round((stats.xp / xpReq) * 100));
   const trophyPct = Math.min(100, Math.round((stats.trophies / 1750) * 100));
 
+  const unreadInbox = INBOX_MESSAGES.filter(
+    (m) => !(stats.claimedInboxIds || []).includes(m.id)
+  ).length;
+
   return (
     <header className="h-11 sm:h-13 shrink-0 pl-safe pr-safe flex items-center justify-between gap-1.5 bg-gradient-to-b from-[#4c2f6e] via-[#34204f] to-[#1e1233] border-b border-white/15 shadow-lg z-20 overflow-x-auto no-scrollbar">
       {/* Left: Clubs + Player Mini Card + Golden Cues Button */}
       <div className="flex items-center gap-1.5 shrink-0">
         <button
           type="button"
-          onClick={() => onOpenModal('leaderboard')}
+          onClick={() => onOpenModal('clubs')}
           className="h-9 w-9 sm:h-10 sm:w-10 rounded-xl bg-gradient-to-b from-amber-300 to-amber-600 border border-amber-200/70 text-[#231502] flex flex-col items-center justify-center shadow active:scale-95 transition shrink-0"
-          title="Leaderboards & Clubs"
+          title="Clubs"
         >
-          <span className="text-[11px] font-black leading-none">8</span>
+          <span className="text-[11px] font-black leading-none">
+            {stats.club ? stats.club.tag.slice(0, 2) : '8'}
+          </span>
           <span className="text-[7px] font-extrabold uppercase tracking-tight leading-none mt-0.5">
             Club
           </span>
@@ -89,17 +96,17 @@ export const LobbyTopBar: React.FC<LobbyTopBarProps> = ({
                 {settings.player1Name || 'Alfaj'}
               </span>
             </div>
-            {/* Trophy mini progress */}
-            <div className="relative w-full h-3 rounded-full bg-black/60 border border-amber-400/35 overflow-hidden mt-0.5">
+            {/* Level XP progress bar */}
+            <div className="relative w-full h-3 rounded-full bg-black/60 border border-sky-400/40 overflow-hidden mt-0.5">
               <div
-                className="h-full bg-gradient-to-r from-amber-500 to-yellow-300"
-                style={{ width: `${Math.max(4, trophyPct)}%` }}
+                className="h-full bg-gradient-to-r from-sky-500 to-emerald-400"
+                style={{ width: `${Math.max(4, xpPct)}%` }}
               />
-              <span className="absolute inset-0 flex items-center justify-center text-[8px] font-mono font-black text-white drop-shadow">
-                {stats.trophies}/1750
+              <span className="absolute inset-0 flex items-center justify-center text-[7.5px] font-mono font-black text-white drop-shadow">
+                XP {stats.xp}/{xpReq}
               </span>
             </div>
-            <div className="hidden">{xpPct}</div>
+            <div className="hidden">{trophyPct}</div>
           </div>
         </button>
 
@@ -194,6 +201,21 @@ export const LobbyTopBar: React.FC<LobbyTopBarProps> = ({
           aria-label="Trophy Road"
         >
           <Trophy className="w-4 h-4" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onOpenModal('inbox')}
+          aria-label="Inbox"
+          title="Inbox & Rewards"
+          className="relative w-8 h-8 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-300/40 flex items-center justify-center text-sky-200 active:scale-95 transition"
+        >
+          <Mail className="w-4 h-4" />
+          {unreadInbox > 0 && (
+            <span className="absolute -top-1 -right-1 min-w-[14px] h-3.5 px-0.5 rounded-full bg-rose-500 text-white text-[8px] font-black flex items-center justify-center border border-white">
+              {unreadInbox}
+            </span>
+          )}
         </button>
 
         <button

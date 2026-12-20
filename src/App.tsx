@@ -88,6 +88,9 @@ import { HubTab, MissionsRewardsModal } from './components/pool/MissionsRewardsM
 import { SpecialMinigamesModal } from './components/pool/SpecialMinigamesModal';
 import { TableCollectionModal } from './components/pool/TableCollectionModal';
 import { MatchStartModal, MatchStartPhase } from './components/pool/MatchStartModal';
+import { ClubsModal } from './components/pool/ClubsModal';
+import { InboxModal } from './components/pool/InboxModal';
+import { InboxMessageDef } from './game/tourCatalog';
 
 function makeInitials(name: string, fallback: string): string {
   const clean = name.trim();
@@ -326,9 +329,21 @@ export function App() {
   } | null>(null);
   const [renderError, setRenderError] = useState<string | null>(null);
   const [onlineStatusNote, setOnlineStatusNote] = useState<string | null>(null);
+  const [matchElapsedSec, setMatchElapsedSec] = useState<number>(0);
+  const aimWheelDraggingRef = useRef<boolean>(false);
+  const aimWheelLastYRef = useRef<number>(0);
   const [isPortraitMobile, setIsPortraitMobile] = useState(() =>
     typeof window !== 'undefined' ? window.innerHeight > window.innerWidth && window.innerWidth < 768 : false
   );
+
+  // Live Match Timer (ticks only while PLAYING and pauses automatically when paused/game-over)
+  useEffect(() => {
+    if (screen !== 'PLAYING' || snapshot.gameOver) return;
+    const id = window.setInterval(() => {
+      setMatchElapsedSec((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [screen, snapshot.gameOver]);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const canvasWrapRef = useRef<HTMLDivElement>(null);
@@ -656,6 +671,7 @@ export function App() {
         ballInHandValidRef.current = true;
         renderFallbackTriedRef.current = false;
         setRenderError(null);
+        setMatchElapsedSec(0);
         setBallsMovingUi(false);
         setShowSpinPopover(false);
         setActiveModal('none');
@@ -901,8 +917,10 @@ export function App() {
     disconnectOnlineRoom();
     const activeTour = currentTourRef.current;
     if (activeTour) {
-      const configuredFee = statsRef.current.customEntryFeeByTour[activeTour.id] ?? activeTour.entryFee;
-      const prize = configuredFee * 2;
+      const configuredFee = activeTour.isFixed
+        ? activeTour.entryFee
+        : statsRef.current.customEntryFeeByTour[activeTour.id] ?? activeTour.entryFee;
+      const prize = activeTour.isFixed ? activeTour.prize : configuredFee * 2;
       const nextArena: TourArena = { ...activeTour, entryFee: configuredFee, prize };
       if (statsRef.current.coins < nextArena.entryFee) {
         showToast(`Need ${formatChips(nextArena.entryFee)} coins — launched Free Practice!`);
@@ -1271,17 +1289,51 @@ export function App() {
       poolAudio.unlock();
       if (!isHumanTurn()) return;
       stopFineAim();
-      aimAngleRef.current += dir * 0.007;
+      const sens = Math.max(0.25, Math.min(2.0, settingsRef.current.aimSensitivity ?? 1.0));
+      aimAngleRef.current += dir * 0.0065 * sens;
       fineAimIntervalRef.current = window.setInterval(() => {
         if (!isHumanTurn()) {
           stopFineAim();
           return;
         }
-        aimAngleRef.current += dir * 0.008;
+        const liveSens = Math.max(0.25, Math.min(2.0, settingsRef.current.aimSensitivity ?? 1.0));
+        aimAngleRef.current += dir * 0.0075 * liveSens;
       }, 45);
     },
     [isHumanTurn, stopFineAim]
   );
+
+  // Aim Wheel vertical thumbwheel control (360° smooth cue rotation on Android touch)
+  const handleAimWheelDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    poolAudio.unlock();
+    if (!isHumanTurn()) return;
+    aimWheelDraggingRef.current = true;
+    aimWheelLastYRef.current = e.clientY;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore WebView error
+    }
+  };
+
+  const handleAimWheelMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!aimWheelDraggingRef.current || !isHumanTurn()) return;
+    e.stopPropagation();
+    const dy = e.clientY - aimWheelLastYRef.current;
+    aimWheelLastYRef.current = e.clientY;
+    const sens = Math.max(0.25, Math.min(2.0, settingsRef.current.aimSensitivity ?? 1.0));
+    aimAngleRef.current += dy * 0.0042 * sens;
+  };
+
+  const handleAimWheelUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    aimWheelDraggingRef.current = false;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+  };
 
   useEffect(() => () => stopFineAim(), [stopFineAim]);
 
@@ -1800,6 +1852,13 @@ export function App() {
               frameId: tier.premiumFrameId,
             }
           : {}),
+        ...(tier.premiumTableSkin
+          ? {
+              unlockedTableSkins: Array.from(
+                new Set([...(prev.unlockedTableSkins ?? ['royal_purple', 'emerald', 'tour_blue']), tier.premiumTableSkin])
+              ),
+            }
+          : {}),
       }));
       poolAudio.playWinFanfare();
       showToast(
@@ -2111,8 +2170,8 @@ export function App() {
                 </div>
               </div>
 
-              {/* Center Golden Prize / Match Emblem */}
-              <div className="shrink-0 flex flex-col items-center justify-center px-2 sm:px-2.5 py-0.5 rounded-lg bg-gradient-to-b from-amber-400/30 to-amber-900/30 border border-amber-300/45 min-w-[58px]">
+              {/* Center Golden Prize / Match Timer Emblem */}
+              <div className="shrink-0 flex flex-col items-center justify-center px-2 sm:px-2.5 py-0.5 rounded-lg bg-gradient-to-b from-amber-400/30 to-amber-900/30 border border-amber-300/45 min-w-[66px]">
                 <span className="font-mono text-[11px] font-black text-amber-300 leading-none">
                   {settings.mode === 'practice'
                     ? `${snapshot.pocketedCount[0]}/15`
@@ -2120,12 +2179,8 @@ export function App() {
                     ? formatChips(snapshot.prizeCoins)
                     : `${snapshot.pocketedCount[0]}–${snapshot.pocketedCount[1]}`}
                 </span>
-                <span className="text-[7px] font-bold uppercase tracking-wider text-amber-100/80 leading-none mt-0.5">
-                  {settings.mode === 'practice'
-                    ? 'Practice'
-                    : snapshot.tableOpen
-                    ? 'Open'
-                    : `Turn ${snapshot.turnCount + 1}`}
+                <span className="font-mono text-[7.5px] font-bold tracking-wider text-emerald-200 leading-none mt-0.5">
+                  {`${String(Math.floor(matchElapsedSec / 60)).padStart(2, '0')}:${String(matchElapsedSec % 60).padStart(2, '0')}`}
                 </span>
               </div>
 
@@ -2365,6 +2420,24 @@ export function App() {
                   >
                     <Minus className="w-4 h-4 stroke-[2.5]" />
                   </button>
+                  <div
+                    onPointerDown={handleAimWheelDown}
+                    onPointerMove={handleAimWheelMove}
+                    onPointerUp={handleAimWheelUp}
+                    onPointerCancel={handleAimWheelUp}
+                    aria-label="Aim Wheel Control"
+                    title="Slide up/down for precision 360° aiming"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-5 h-28 sm:h-36 rounded-full bg-slate-950/65 hover:bg-slate-900/80 border border-sky-300/45 shadow-[0_0_12px_rgba(56,189,248,0.28)] flex flex-col items-center justify-between py-1.5 touch-none cursor-ns-resize z-10 backdrop-blur-sm"
+                  >
+                    {Array.from({ length: 7 }).map((_, i) => (
+                      <span
+                        key={i}
+                        className={`rounded-full ${
+                          i === 3 ? 'w-3 h-1 bg-amber-300' : 'w-2 h-0.5 bg-sky-200/70'
+                        }`}
+                      />
+                    ))}
+                  </div>
                   <button
                     type="button"
                     onPointerDown={startFineAim(1)}
@@ -2553,6 +2626,36 @@ export function App() {
             showToast(ringId ? 'Table Ring equipped!' : 'Table Ring hidden');
           }}
           onPlayArena={handleSelectArena}
+        />
+      )}
+
+      {activeModal === 'clubs' && (
+        <ClubsModal
+          stats={stats}
+          playerName={settings.player1Name || 'Player'}
+          onClose={() => setActiveModal('none')}
+          onSaveClub={(club) => {
+            commitStats((prev) => ({ ...prev, club }));
+            showToast(club ? `Club "${club.name}" saved!` : 'Left club');
+          }}
+        />
+      )}
+
+      {activeModal === 'inbox' && (
+        <InboxModal
+          stats={stats}
+          onClose={() => setActiveModal('none')}
+          onClaimMessage={(msg: InboxMessageDef) => {
+            if ((stats.claimedInboxIds || []).includes(msg.id)) return;
+            commitStats((prev) => ({
+              ...prev,
+              coins: prev.coins + msg.rewardCoins,
+              cash: prev.cash + msg.rewardCash,
+              claimedInboxIds: Array.from(new Set([...(prev.claimedInboxIds || []), msg.id])),
+            }));
+            poolAudio.playWinFanfare();
+            showToast(`Claimed +${formatChips(msg.rewardCoins)} Coins & +${msg.rewardCash} Cash!`);
+          }}
         />
       )}
 

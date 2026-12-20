@@ -63,6 +63,10 @@ export const MissionsRewardsModal: React.FC<MissionsRewardsModalProps> = ({
   const [missionPeriod, setMissionPeriod] = useState<'all' | 'daily' | 'weekly'>('all');
   const [showPassInfo, setShowPassInfo] = useState(false);
   const [showPastSeasons, setShowPastSeasons] = useState(false);
+  const [passRangeIdx, setPassRangeIdx] = useState<number>(() => {
+    const tier = Math.min(100, Math.floor(stats.seasonXp / 100));
+    return Math.min(3, Math.floor(tier / 25));
+  });
 
   const leaderboard = buildLeaderboard(
     settings.player1Name || 'Alfaj',
@@ -91,8 +95,11 @@ export const MissionsRewardsModal: React.FC<MissionsRewardsModalProps> = ({
     100,
     ((reachedTier + (nextTierObj ? segProgress : 0)) / SEASON_PASS_TIERS.length) * 100
   );
+  const rangeStart = passRangeIdx * 25;
+  const visiblePassTiers = SEASON_PASS_TIERS.slice(rangeStart, rangeStart + 25);
+  const passGridCols = 'grid-cols-[120px_repeat(25,minmax(98px,1fr))]';
 
-  // Full-bleed Horizontal Two-Track POOL PASS screen matching uploaded reference screenshot
+  // Full-bleed Horizontal Two-Track 100-LEVEL POOL PASS screen
   if (tab === 'seasons') {
     return (
       <div className="fixed inset-0 z-50 flex flex-col bg-[#0b1512] text-white select-none overflow-hidden">
@@ -135,7 +142,7 @@ export const MissionsRewardsModal: React.FC<MissionsRewardsModalProps> = ({
               POOL PASS
             </h1>
             <span className="text-[9px] sm:text-[11px] font-extrabold text-white/90 drop-shadow mt-0.5">
-              Win matches and complete missions to earn rewards!
+              100 Free & Premium Tiers · Tier {reachedTier}/100 ({stats.seasonXp}/{POOL_PASS_MAX_XP} XP)
             </span>
           </div>
 
@@ -158,10 +165,28 @@ export const MissionsRewardsModal: React.FC<MissionsRewardsModalProps> = ({
           </div>
         </header>
 
+        {/* Tier Range Quick Selector (1-25, 26-50, 51-75, 76-100) */}
+        <div className="relative z-20 shrink-0 flex items-center justify-center gap-1.5 px-3 py-1.5 bg-black/45 border-b border-white/10">
+          {['Tiers 1–25', 'Tiers 26–50', 'Tiers 51–75', 'Tiers 76–100'].map((lbl, idx) => (
+            <button
+              key={lbl}
+              type="button"
+              onClick={() => setPassRangeIdx(idx)}
+              className={`px-2.5 py-1 rounded-lg text-[10px] font-black border transition ${
+                passRangeIdx === idx
+                  ? 'bg-amber-400 text-[#1e1202] border-yellow-100 shadow'
+                  : 'bg-white/5 text-white/70 border-white/10 hover:bg-white/15'
+              }`}
+            >
+              {lbl}
+            </button>
+          ))}
+        </div>
+
         {/* Optional Info Popover */}
         {showPassInfo && (
           <div className="relative z-30 mx-auto mt-2 max-w-[540px] px-4 py-2 rounded-xl bg-black/85 border border-sky-400/50 text-[11px] text-white/85 text-center shadow-2xl">
-            Play 1v1, 1M–200M tables, and complete Daily/Weekly missions to earn Pass XP. Free track rewards unlock automatically; unlock Premium ({POOL_PASS_PREMIUM_COST_CASH} Cash) for Legendary animated cues, Avatars, Banners, Frames & Table Rings!
+            Play 1v1, 1M–1B Fixed Ring Tables, and complete Daily/Weekly missions to earn Pass XP across 100 tiers. Free track unlocks automatically; unlock Premium ({POOL_PASS_PREMIUM_COST_CASH} Cash) for Legendary cues, Avatars, Banners, Golden Frames, Table Skins, Mystery Boxes & Rings!
           </div>
         )}
 
@@ -186,9 +211,9 @@ export const MissionsRewardsModal: React.FC<MissionsRewardsModalProps> = ({
 
         {/* Main Horizontal Two-Track Pool Pass Board */}
         <main className="relative z-10 flex-1 min-h-0 flex items-center overflow-x-auto overflow-y-hidden px-3 sm:px-5 py-2">
-          <div className="flex flex-col justify-center gap-2 min-w-[1140px] w-full max-w-[1380px] mx-auto">
+          <div className="flex flex-col justify-center gap-2 min-w-[2720px] w-full mx-auto">
             {/* ROW 1 — FREE TRACK */}
-            <div className="grid grid-cols-[120px_repeat(10,minmax(98px,1fr))] gap-1.5 items-stretch">
+            <div className={`grid ${passGridCols} gap-1.5 items-stretch`}>
               {/* Left Free Badge */}
               <div className="rounded-xl bg-black/55 border border-white/15 flex flex-col items-center justify-center p-2 shadow-inner">
                 <div className="w-12 h-12 rounded-2xl bg-gradient-to-b from-purple-400 via-purple-600 to-indigo-900 border-2 border-purple-200 flex items-center justify-center shadow-[0_0_16px_rgba(168,85,247,0.5)]">
@@ -198,7 +223,7 @@ export const MissionsRewardsModal: React.FC<MissionsRewardsModalProps> = ({
                 <span className="text-xs font-black text-white mt-1 tracking-wide">Free</span>
               </div>
 
-              {SEASON_PASS_TIERS.map((t) => {
+              {visiblePassTiers.map((t) => {
                 const unlocked = stats.seasonXp >= t.xpNeeded;
                 const claimed = stats.seasonClaimedTiers.includes(t.tier);
                 const freeCue = t.freeCueId ? getCueById(t.freeCueId) : null;
@@ -264,7 +289,7 @@ export const MissionsRewardsModal: React.FC<MissionsRewardsModalProps> = ({
             </div>
 
             {/* ROW 2 — XP LEVEL BAR */}
-            <div className="grid grid-cols-[120px_repeat(10,minmax(98px,1fr))] gap-1.5 items-center py-1">
+            <div className={`grid ${passGridCols} gap-1.5 items-center py-1`}>
               <div className="flex items-center justify-between gap-1 px-2 py-1 rounded-lg bg-black/70 border border-white/15">
                 <span className="font-mono text-[10px] font-black text-white">
                   {stats.seasonXp}/{nextXpThreshold}
@@ -274,16 +299,16 @@ export const MissionsRewardsModal: React.FC<MissionsRewardsModalProps> = ({
                 </span>
               </div>
 
-              <div className="col-span-10 relative h-7 rounded-md bg-black/75 border border-white/15 overflow-visible flex items-center">
+              <div className="col-span-25 relative h-7 rounded-md bg-black/75 border border-white/15 overflow-visible flex items-center">
                 {/* Green Fill Bar */}
                 <div
                   className="absolute inset-y-0 left-0 rounded-md bg-gradient-to-r from-lime-400 via-emerald-500 to-green-400 shadow-[0_0_12px_rgba(74,222,128,0.65)] transition-all duration-300"
-                  style={{ width: `${Math.max(4, totalTrackPct)}%` }}
+                  style={{ width: `${Math.max(2, totalTrackPct)}%` }}
                 />
 
-                {/* Tier Numbers 1..10 */}
-                <div className="relative z-10 w-full grid grid-cols-10">
-                  {SEASON_PASS_TIERS.map((t) => {
+                {/* Tier Numbers for visible 25-tier page */}
+                <div className="relative z-10 w-full grid grid-cols-25">
+                  {visiblePassTiers.map((t) => {
                     const isNext = nextTierObj?.tier === t.tier;
                     const reached = stats.seasonXp >= t.xpNeeded;
                     return (
@@ -310,7 +335,7 @@ export const MissionsRewardsModal: React.FC<MissionsRewardsModalProps> = ({
 
             {/* ROW 3 — PREMIUM GOLDEN TRACK */}
             <div className="rounded-2xl bg-gradient-to-b from-amber-500/85 via-amber-700/85 to-yellow-900/90 border-2 border-amber-200/80 p-2 shadow-[0_12px_32px_rgba(0,0,0,0.65)]">
-              <div className="grid grid-cols-[120px_repeat(10,minmax(98px,1fr))] gap-1.5 items-stretch">
+              <div className={`grid ${passGridCols} gap-1.5 items-stretch`}>
                 {/* Left Golden Pool Pass Emblem & CTA */}
                 <div className="flex flex-col items-center justify-center gap-1.5 px-1 text-center">
                   <div className="flex flex-col items-center leading-none">
@@ -345,8 +370,8 @@ export const MissionsRewardsModal: React.FC<MissionsRewardsModalProps> = ({
                   )}
                 </div>
 
-                {/* 10 Dual-Reward Premium Columns */}
-                {SEASON_PASS_TIERS.map((t) => {
+                {/* 25 Dual-Reward Premium Columns per page */}
+                {visiblePassTiers.map((t) => {
                   const unlocked = stats.seasonXp >= t.xpNeeded;
                   const claimed = stats.seasonPremiumClaimedTiers.includes(t.tier);
                   const canClaim = stats.poolPassPremium && unlocked && !claimed;
@@ -420,7 +445,7 @@ export const MissionsRewardsModal: React.FC<MissionsRewardsModalProps> = ({
                         <span className="text-[8px] font-black text-white/95 truncate max-w-[82px] mt-0.5">
                           {premRing ? premRing.name.split(' ')[0] + ' Ring' : premCue ? premCue.tier.toUpperCase() : t.premiumBox ? 'x1 Box' : premSticker ? premSticker.name.split(' ')[0] : 'Bonus'}
                         </span>
-                        {(premAvatar || premBanner || premFrame) && (
+                        {(premAvatar || premBanner || premFrame || t.premiumTableSkin) && (
                           <div className="flex flex-wrap items-center justify-center gap-0.5 mt-0.5">
                             {premAvatar && (
                               <span className="px-1 rounded bg-fuchsia-500/80 text-[6.5px] font-black text-white">
@@ -435,6 +460,11 @@ export const MissionsRewardsModal: React.FC<MissionsRewardsModalProps> = ({
                             {premFrame && (
                               <span className="px-1 rounded bg-amber-400/90 text-[6.5px] font-black text-[#1e1202]">
                                 +Frame
+                              </span>
+                            )}
+                            {t.premiumTableSkin && (
+                              <span className="px-1 rounded bg-emerald-400/90 text-[6.5px] font-black text-[#03140b]">
+                                +Skin
                               </span>
                             )}
                           </div>

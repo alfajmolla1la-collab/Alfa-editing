@@ -1,8 +1,20 @@
-import React from 'react';
-import { ChevronLeft, Trophy, Coins, Play, Gauge, Zap, Crown, Wifi } from 'lucide-react';
+import React, { useState } from 'react';
+import {
+  ChevronLeft,
+  Trophy,
+  Coins,
+  Play,
+  Gauge,
+  Zap,
+  Crown,
+  Wifi,
+  Lock,
+  ShieldCheck,
+  Crosshair,
+} from 'lucide-react';
 import { BallSpeedMode, GameSettings, LobbyModal, PlayerStats, TourArena } from '../../types/pool';
 import { BALL_SPEED_CONFIGS } from '../../game/poolConstants';
-import { TOUR_ARENAS } from '../../game/tourCatalog';
+import { CLASSIC_TOUR_TABLES, FIXED_RING_TABLES } from '../../game/tourCatalog';
 import { formatChips } from '../../services/poolStorage';
 import { LobbyTopBar } from './LobbyTopBar';
 import { TableRingBadge } from './TableRingBadge';
@@ -36,8 +48,10 @@ export const MatchLobbyCarousel: React.FC<MatchLobbyCarouselProps> = ({
   onUpdateSettings,
   onSelectArena,
   onFindOnlineArena,
-  onSetEntryFee,
 }) => {
+  const [category, setCategory] = useState<'fixed' | 'classic'>('fixed');
+  const tables = category === 'fixed' ? FIXED_RING_TABLES : CLASSIC_TOUR_TABLES;
+
   return (
     <div className="fixed inset-0 flex flex-col overflow-hidden select-none text-white bg-[#0a2d1b]">
       {/* Green Pool Table Background */}
@@ -45,7 +59,7 @@ export const MatchLobbyCarousel: React.FC<MatchLobbyCarouselProps> = ({
         className="absolute inset-0 bg-cover bg-center"
         style={{ backgroundImage: 'url(/assets/pool/hero-table.jpg)' }}
       />
-      <div className="absolute inset-0 bg-gradient-to-b from-[#2b1044]/75 via-[#072617]/65 to-[#030e09]/92" />
+      <div className="absolute inset-0 bg-gradient-to-b from-[#2b1044]/80 via-[#072617]/72 to-[#030e09]/95" />
 
       <LobbyTopBar
         stats={stats}
@@ -56,14 +70,37 @@ export const MatchLobbyCarousel: React.FC<MatchLobbyCarouselProps> = ({
         onOpenSettings={onOpenSettings}
       />
 
-      {/* Quick Ball Speed & Cue Power Strip */}
-      <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-black/40 border-b border-white/10">
+      {/* Category Switcher + Quick Physics & Aim Strip */}
+      <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-black/45 border-b border-white/10">
         <div className="flex items-center gap-1.5">
-          <Gauge className="w-3.5 h-3.5 text-amber-300" />
-          <span className="text-[10px] font-bold uppercase tracking-wider text-white/70">
-            Ball Speed
-          </span>
+          <button
+            type="button"
+            onClick={() => setCategory('fixed')}
+            className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase border transition flex items-center gap-1 ${
+              category === 'fixed'
+                ? 'bg-gradient-to-r from-amber-400 to-yellow-300 text-[#1e1202] border-yellow-100 shadow'
+                : 'bg-white/10 text-white/75 border-white/10 hover:bg-white/20'
+            }`}
+          >
+            <Crown className="w-3 h-3" />
+            Fixed Ring Tables (1M–1B)
+          </button>
+          <button
+            type="button"
+            onClick={() => setCategory('classic')}
+            className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase border transition ${
+              category === 'classic'
+                ? 'bg-sky-400 text-[#04141d] border-sky-200 shadow'
+                : 'bg-white/10 text-white/75 border-white/10 hover:bg-white/20'
+            }`}
+          >
+            Classic Tours
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1">
+            <Gauge className="w-3.5 h-3.5 text-amber-300" />
             {SPEED_MODES.map((m) => {
               const cfg = BALL_SPEED_CONFIGS[m];
               const active = settings.ballSpeed === m;
@@ -72,7 +109,7 @@ export const MatchLobbyCarousel: React.FC<MatchLobbyCarouselProps> = ({
                   key={m}
                   type="button"
                   onClick={() => onUpdateSettings({ ballSpeed: m })}
-                  className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold border transition active:scale-95 ${
+                  className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold border transition active:scale-95 ${
                     active
                       ? 'bg-emerald-400 text-[#03140b] border-emerald-200'
                       : 'bg-white/10 text-white/75 border-white/10 hover:bg-white/20'
@@ -83,60 +120,105 @@ export const MatchLobbyCarousel: React.FC<MatchLobbyCarouselProps> = ({
               );
             })}
           </div>
-        </div>
 
-        <div className="flex items-center gap-2">
-          <Zap className="w-3.5 h-3.5 text-yellow-300" />
-          <span className="text-[10px] font-bold uppercase tracking-wider text-white/70">
-            Max Power
-          </span>
-          <input
-            type="range"
-            min={10}
-            max={100}
-            step={1}
-            value={settings.cuePowerPercent}
-            onChange={(e) => onUpdateSettings({ cuePowerPercent: Number(e.target.value) })}
-            className="w-24 sm:w-28 accent-emerald-400 cursor-pointer"
-          />
-          <span className="font-mono text-[11px] font-black text-amber-300 w-9 text-right">
-            {settings.cuePowerPercent}%
-          </span>
+          <div className="hidden md:flex items-center gap-1.5">
+            <Crosshair className="w-3.5 h-3.5 text-sky-300" />
+            <span className="text-[9px] font-bold uppercase text-white/70">Aim</span>
+            <input
+              type="range"
+              min={0.25}
+              max={2.0}
+              step={0.05}
+              value={settings.aimSensitivity ?? 1}
+              onChange={(e) => onUpdateSettings({ aimSensitivity: Number(e.target.value) })}
+              className="w-20 accent-sky-400 cursor-pointer"
+            />
+            <span className="font-mono text-[10px] font-black text-sky-200 w-8 text-right">
+              {(settings.aimSensitivity ?? 1).toFixed(1)}×
+            </span>
+          </div>
+
+          <div className="hidden lg:flex items-center gap-1.5">
+            <Zap className="w-3.5 h-3.5 text-yellow-300" />
+            <input
+              type="range"
+              min={10}
+              max={100}
+              step={1}
+              value={settings.cuePowerPercent}
+              onChange={(e) => onUpdateSettings({ cuePowerPercent: Number(e.target.value) })}
+              className="w-20 accent-emerald-400 cursor-pointer"
+            />
+            <span className="font-mono text-[10px] font-black text-amber-300 w-8 text-right">
+              {settings.cuePowerPercent}%
+            </span>
+          </div>
         </div>
       </div>
 
-      {/* Horizontal Arena Cards Carousel (mirrors Screenshot 3!) */}
+      {/* Permanent Ring Table Selection Cards */}
       <main className="relative z-10 flex-1 min-h-0 flex items-center overflow-x-auto px-4 py-3 gap-3 sm:gap-4 snap-x snap-mandatory">
-        {TOUR_ARENAS.map((arena) => {
+        {tables.map((arena: TourArena) => {
           const curTrophies = stats.tourTrophies[arena.id] ?? 0;
           const hasRing = stats.rings.includes(arena.id);
-          const effectiveEntry = stats.customEntryFeeByTour[arena.id] ?? arena.entryFee;
-          const effectivePrize = effectiveEntry * 2;
-          const canAfford = stats.coins >= effectiveEntry;
+          const minLevel = arena.minLevel ?? 1;
+          const levelUnlocked = stats.level >= minLevel;
+          // Fixed Ring Tables NEVER mutate entryFee or prize randomly!
+          const entry = arena.entryFee;
+          const prize = arena.prize;
+          const canAfford = stats.coins >= entry;
+          const isUnlocked = levelUnlocked && canAfford;
           const pct = Math.min(100, Math.round((curTrophies / arena.trophyTarget) * 100));
-          const isMidHighStake = arena.id === 'table-1m' || arena.id === 'table-5m' || arena.id === 'table-10m';
-          const isUltraHighStake = arena.id === 'table-50m' || arena.id === 'table-100m' || arena.id === 'table-200m';
-          const stakeChoices = isUltraHighStake
-            ? [50_000_000, 100_000_000, 200_000_000]
-            : isMidHighStake
-            ? [1_000_000, 5_000_000, 10_000_000]
-            : null;
 
           return (
             <div
               key={arena.id}
-              className="snap-center shrink-0 w-[235px] sm:w-[270px] h-full max-h-[280px] rounded-2xl border-2 border-white/30 shadow-[0_16px_38px_rgba(0,0,0,0.65)] p-3 flex flex-col justify-between relative overflow-hidden"
+              className={`snap-center shrink-0 w-[238px] sm:w-[266px] h-full max-h-[290px] rounded-2xl border-2 shadow-[0_16px_38px_rgba(0,0,0,0.68)] p-3 flex flex-col justify-between relative overflow-hidden ${
+                isUnlocked ? 'border-amber-300/60' : 'border-white/20'
+              }`}
               style={{
                 background: `linear-gradient(155deg, ${arena.cardFrom}, ${arena.cardTo})`,
               }}
             >
-              {/* Top title + Ring showcase */}
-              <div className="flex items-start justify-between gap-2">
+              {/* Top Status Strip */}
+              <div className="flex items-center justify-between gap-1 text-[9px] font-black uppercase">
+                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/40 border border-white/15 text-emerald-300">
+                  <ShieldCheck className="w-2.5 h-2.5" />
+                  {arena.isFixed ? 'Fixed Table' : 'Classic'}
+                </span>
+                <span
+                  className={`flex items-center gap-1 px-1.5 py-0.5 rounded border ${
+                    !levelUnlocked
+                      ? 'bg-rose-950/75 border-rose-400/50 text-rose-200'
+                      : canAfford
+                      ? 'bg-emerald-950/75 border-emerald-400/50 text-emerald-200'
+                      : 'bg-amber-950/75 border-amber-400/50 text-amber-200'
+                  }`}
+                >
+                  {!levelUnlocked ? (
+                    <>
+                      <Lock className="w-2.5 h-2.5" /> LV {minLevel} Req
+                    </>
+                  ) : canAfford ? (
+                    'Unlocked · AI Ready'
+                  ) : (
+                    `Need ${formatChips(entry - stats.coins)}`
+                  )}
+                </span>
+              </div>
+
+              {/* Title + Trophy Ring Badge */}
+              <div className="flex items-start justify-between gap-2 my-1">
                 <div className="min-w-0">
                   <h3 className="font-['Outfit'] text-base sm:text-lg font-black leading-tight drop-shadow truncate">
                     {arena.name}
                   </h3>
-                  <div className="text-[10px] font-semibold text-white/80">{arena.subtitle}</div>
+                  <div className="text-[10px] font-semibold text-white/80 truncate">
+                    {arena.subtitle}
+                  </div>
+                  <div className="text-[8.5px] font-bold text-amber-200/85 mt-0.5">
+                    {arena.ruleLabel}
+                  </div>
                 </div>
                 <TableRingBadge
                   badge={arena.ringBadge}
@@ -148,7 +230,7 @@ export const MatchLobbyCarousel: React.FC<MatchLobbyCarouselProps> = ({
                 />
               </div>
 
-              {/* Trophy progress bar */}
+              {/* Trophy Progress */}
               <div className="bg-black/35 rounded-xl p-2 border border-white/15">
                 <div className="flex items-center justify-between text-[10px] font-bold mb-1">
                   <span className="flex items-center gap-1 text-amber-300">
@@ -167,67 +249,54 @@ export const MatchLobbyCarousel: React.FC<MatchLobbyCarouselProps> = ({
                 </div>
               </div>
 
-              {/* Prize & Configurable Entry Fee */}
-              <div className="text-center bg-black/25 rounded-xl py-1.5 px-2 border border-white/10">
-                <div className="text-[9px] font-bold uppercase tracking-widest text-white/75">
-                  Match Prize
+              {/* Guaranteed Fixed Prize & Entry Fee */}
+              <div className="text-center bg-black/30 rounded-xl py-1.5 px-2 border border-white/10">
+                <div className="text-[8.5px] font-bold uppercase tracking-widest text-white/75">
+                  Fixed Prize Pool
                 </div>
                 <div className="flex items-center justify-center gap-1 text-lg sm:text-xl font-mono font-black text-amber-300 leading-tight">
                   <Coins className="w-4 h-4" />
-                  {formatChips(effectivePrize)}
+                  {formatChips(prize)}
                 </div>
-                <div className="flex items-center justify-center gap-1 mt-0.5 text-[10px] font-bold text-white/85">
-                  <span>Entry: {formatChips(effectiveEntry)} · {arena.aiDifficulty.toUpperCase()}</span>
+                <div className="text-[10px] font-bold text-white/85 mt-0.5">
+                  Entry Fee: <span className="text-emerald-300 font-mono">{formatChips(entry)}</span> ·{' '}
+                  {arena.aiDifficulty.toUpperCase()}
                 </div>
-                {stakeChoices && onSetEntryFee && (
-                  <div className="flex items-center justify-center gap-1 mt-1">
-                    {stakeChoices.map((fee) => (
-                      <button
-                        key={fee}
-                        type="button"
-                        onClick={() => onSetEntryFee(arena.id, fee)}
-                        className={`px-1.5 py-0.5 rounded text-[8px] font-black border transition ${
-                          effectiveEntry === fee
-                            ? 'bg-amber-400 text-[#1e1202] border-yellow-200'
-                            : 'bg-black/35 text-white/75 border-white/15 hover:bg-black/55'
-                        }`}
-                      >
-                        {formatChips(fee)}
-                      </button>
-                    ))}
-                  </div>
-                )}
               </div>
 
-              {/* Play Actions (guarded against duplicate taps) */}
+              {/* Play Buttons */}
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  disabled={isStartingMatch}
-                  onClick={() =>
-                    onSelectArena({ ...arena, entryFee: effectiveEntry, prize: effectivePrize })
-                  }
-                  className={`flex-1 flex items-center justify-center gap-1 py-2 rounded-xl font-['Outfit'] text-xs sm:text-sm font-black shadow-lg active:scale-95 transition disabled:opacity-55 disabled:cursor-wait ${
-                    canAfford
+                  disabled={isStartingMatch || !levelUnlocked}
+                  onClick={() => onSelectArena({ ...arena, entryFee: entry, prize })}
+                  className={`flex-1 flex items-center justify-center gap-1 py-2 rounded-xl font-['Outfit'] text-xs sm:text-sm font-black shadow-lg active:scale-95 transition disabled:opacity-50 disabled:cursor-not-allowed ${
+                    isUnlocked
                       ? 'bg-gradient-to-r from-emerald-400 to-green-300 text-[#03140b]'
-                      : 'bg-white/20 text-white border border-white/25'
+                      : 'bg-white/15 text-white border border-white/25'
                   }`}
                 >
-                  {hasRing ? <Crown className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />}
+                  {!levelUnlocked ? (
+                    <Lock className="w-3.5 h-3.5" />
+                  ) : hasRing ? (
+                    <Crown className="w-3.5 h-3.5" />
+                  ) : (
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                  )}
                   {isStartingMatch
                     ? 'Starting…'
+                    : !levelUnlocked
+                    ? `Unlock at LV ${minLevel}`
                     : canAfford
-                    ? 'Play 1 on 1'
-                    : `Need ${formatChips(effectiveEntry - stats.coins)}`}
+                    ? 'Play Now'
+                    : `Need ${formatChips(entry - stats.coins)}`}
                 </button>
-                {onFindOnlineArena && canAfford && (
+                {onFindOnlineArena && isUnlocked && (
                   <button
                     type="button"
                     disabled={isStartingMatch}
-                    onClick={() =>
-                      onFindOnlineArena({ ...arena, entryFee: effectiveEntry, prize: effectivePrize })
-                    }
-                    title="Search for a real online player on this table"
+                    onClick={() => onFindOnlineArena({ ...arena, entryFee: entry, prize })}
+                    title="Find live WebSocket opponent on this exact table"
                     aria-label={`Find online opponent for ${arena.name}`}
                     className="px-2.5 py-2 rounded-xl bg-sky-500/85 hover:bg-sky-400 border border-sky-200/60 text-[#041624] font-black text-[10px] flex items-center gap-1 shadow-lg active:scale-95 transition disabled:opacity-55 shrink-0"
                   >
@@ -241,7 +310,7 @@ export const MatchLobbyCarousel: React.FC<MatchLobbyCarouselProps> = ({
         })}
       </main>
 
-      {/* Bottom Bar with Red Back Button matching Screenshot 3 */}
+      {/* Bottom Navigation */}
       <footer className="relative z-10 px-3 py-2 flex items-center justify-between bg-black/45 border-t border-white/10">
         <button
           type="button"
@@ -251,8 +320,8 @@ export const MatchLobbyCarousel: React.FC<MatchLobbyCarouselProps> = ({
           <ChevronLeft className="w-4 h-4" />
           Back to Lobby
         </button>
-        <div className="text-[10px] font-semibold text-white/65 hidden sm:block">
-          Swipe left/right to pick an arena · Win trophies to earn championship rings
+        <div className="text-[10px] font-semibold text-white/70 hidden sm:block">
+          Permanent Fixed Ring Tables (1M–1B) · Entry fees and prizes never change randomly
         </div>
         <button
           type="button"

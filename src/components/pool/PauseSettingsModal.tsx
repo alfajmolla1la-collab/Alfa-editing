@@ -120,6 +120,32 @@ export const PauseSettingsModal: React.FC<PauseSettingsModalProps> = ({
           </div>
         </div>
 
+        {/* Aim Sensitivity Slider (0.25x to 2.0x) */}
+        <div className="mb-3 rounded-xl bg-white/[0.04] border border-white/10 p-2.5">
+          <div className="flex items-center justify-between mb-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-sky-300 flex items-center gap-1">
+              <Crosshair className="w-3.5 h-3.5" /> Aim Sensitivity (Wheel & Touch)
+            </span>
+            <span className="font-mono text-xs font-black text-sky-200">
+              {(settings.aimSensitivity ?? 1).toFixed(2)}×
+            </span>
+          </div>
+          <input
+            type="range"
+            min={0.25}
+            max={2.0}
+            step={0.05}
+            value={settings.aimSensitivity ?? 1}
+            onChange={(e) => onUpdateSettings({ aimSensitivity: Number(e.target.value) })}
+            className="w-full accent-sky-400 cursor-pointer"
+          />
+          <div className="flex justify-between text-[9px] text-white/45 mt-0.5">
+            <span>0.25× Ultra Fine</span>
+            <span>1.0× Balanced</span>
+            <span>2.0× Fast Turn</span>
+          </div>
+        </div>
+
         {/* Audio & Guide toggles */}
         <div className="grid grid-cols-3 gap-2 mb-3">
           <button

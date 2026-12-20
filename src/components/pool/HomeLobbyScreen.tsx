@@ -11,6 +11,8 @@ import {
   Trophy,
   Target,
   Crown,
+  Shield,
+  Medal,
 } from 'lucide-react';
 import { ChestSlot, GameSettings, LobbyModal, PlayerStats } from '../../types/pool';
 import { BALL_SPEED_CONFIGS } from '../../game/poolConstants';
@@ -114,6 +116,24 @@ export const HomeLobbyScreen: React.FC<HomeLobbyScreenProps> = ({
               <Sparkles className="w-4 h-4 text-yellow-200" />
               <span className="text-[8px] sm:text-[9px] font-extrabold leading-none">Spin</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenModal('clubs')}
+              className="hidden sm:flex flex-col items-center gap-0.5 px-2 py-1.5 rounded-xl bg-gradient-to-b from-amber-500/80 to-amber-900/90 border border-amber-200/40 shadow-md active:scale-95 transition"
+            >
+              <Shield className="w-4 h-4 text-yellow-200" />
+              <span className="text-[8px] sm:text-[9px] font-extrabold leading-none">Clubs</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenModal('leaderboard')}
+              className="hidden sm:flex flex-col items-center gap-0.5 px-2 py-1.5 rounded-xl bg-gradient-to-b from-emerald-500/80 to-teal-900/90 border border-emerald-200/40 shadow-md active:scale-95 transition"
+            >
+              <Medal className="w-4 h-4 text-amber-200" />
+              <span className="text-[8px] sm:text-[9px] font-extrabold leading-none">Leaders</span>
+            </button>
           </div>
 
           {/* Center Glossy 8-Ball Logo */}
@@ -173,21 +193,21 @@ export const HomeLobbyScreen: React.FC<HomeLobbyScreenProps> = ({
             </span>
           </button>
 
-          {/* 1M / 5M / 10M Tables */}
+          {/* Permanent Fixed Ring Tables (1M to 1B) */}
           <button
             type="button"
             onClick={onOpenMatchLobby}
             className="relative h-24 sm:h-32 rounded-2xl border-2 border-amber-300/90 bg-gradient-to-b from-[#f59e0b] via-[#b45309] to-[#451a03] shadow-[0_10px_24px_rgba(217,119,6,0.45)] flex flex-col items-center justify-center p-2 hover:brightness-110 active:scale-[0.97] transition overflow-hidden"
           >
             <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-emerald-400 text-[#03140b] text-[7px] sm:text-[8px] font-black uppercase">
-              New
+              Fixed
             </span>
             <Flame className="w-6 h-6 sm:w-8 sm:h-8 text-yellow-200 drop-shadow mb-1" />
             <span className="font-['Outfit'] text-[11px] sm:text-sm font-black leading-tight text-center text-white drop-shadow">
-              1M–200M
+              1M–1B Rings
             </span>
             <span className="text-[8px] sm:text-[10px] font-bold text-amber-200 mt-0.5">
-              High Stakes
+              Permanent Tables
             </span>
           </button>
 

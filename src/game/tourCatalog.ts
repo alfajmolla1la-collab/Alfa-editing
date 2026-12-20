@@ -57,74 +57,11 @@ export const PROFILE_FRAMES: ProfileFrameDef[] = [
   { id: 'king-mythic', name: '8 Ball King Crown', borderClass: 'border-yellow-200', ringColor: '#FDE047', glow: 'rgba(253,224,71,0.75)', tier: 'legendary' },
 ];
 
-export const TOUR_ARENAS: TourArena[] = [
-  {
-    id: 'table-200m',
-    name: '200M KING TABLE',
-    subtitle: 'Grand King Championship',
-    entryFee: 200_000_000,
-    prize: 400_000_000,
-    trophyTarget: 1500,
-    trophyWin: 120,
-    trophyLoss: 45,
-    aiDifficulty: 'hard',
-    theme: 'royal_purple',
-    ruleLabel: '200M Entry · King Rules',
-    cardFrom: '#A21CAF',
-    cardTo: '#1E1B4B',
-    accentColor: '#FDE047',
-    ringName: '200M King Ring',
-    ringColor: '#FDE047',
-    ringGem: '#EC4899',
-    ringBadge: '200M',
-    featuredCueId: 'cue-royal-reign',
-  },
-  {
-    id: 'table-100m',
-    name: '100M TABLE',
-    subtitle: 'Diamond Pro Masters',
-    entryFee: 100_000_000,
-    prize: 200_000_000,
-    trophyTarget: 1100,
-    trophyWin: 95,
-    trophyLoss: 35,
-    aiDifficulty: 'hard',
-    theme: 'tour_blue',
-    ruleLabel: '100M Entry · Diamond Cloth',
-    cardFrom: '#1D4ED8',
-    cardTo: '#090D16',
-    accentColor: '#67E8F9',
-    ringName: '100M Diamond Ring',
-    ringColor: '#67E8F9',
-    ringGem: '#3B82F6',
-    ringBadge: '100M',
-    featuredCueId: 'cue-094',
-  },
-  {
-    id: 'table-50m',
-    name: '50M TABLE',
-    subtitle: 'Emerald High-Roller VIP',
-    entryFee: 50_000_000,
-    prize: 100_000_000,
-    trophyTarget: 750,
-    trophyWin: 80,
-    trophyLoss: 30,
-    aiDifficulty: 'hard',
-    theme: 'emerald',
-    ruleLabel: '50M Entry · VIP Felt',
-    cardFrom: '#047857',
-    cardTo: '#052E16',
-    accentColor: '#FACC15',
-    ringName: '50M Emerald VIP Ring',
-    ringColor: '#FACC15',
-    ringGem: '#10B981',
-    ringBadge: '50M',
-    featuredCueId: 'cue-072',
-  },
+export const FIXED_RING_TABLES: TourArena[] = [
   {
     id: 'table-1m',
     name: '1M TABLE',
-    subtitle: 'Pro Emerald High-Stakes',
+    subtitle: 'Pro Emerald Arena',
     entryFee: 1_000_000,
     prize: 2_000_000,
     trophyTarget: 120,
@@ -132,7 +69,7 @@ export const TOUR_ARENAS: TourArena[] = [
     trophyLoss: 10,
     aiDifficulty: 'easy',
     theme: 'emerald',
-    ruleLabel: '1M Entry · Classic 8-Ball',
+    ruleLabel: 'Fixed 1M Entry · Classic 8-Ball',
     cardFrom: '#15803D',
     cardTo: '#064E3B',
     accentColor: '#4ADE80',
@@ -140,6 +77,8 @@ export const TOUR_ARENAS: TourArena[] = [
     ringColor: '#4ADE80',
     ringGem: '#FDE047',
     ringBadge: '1M',
+    isFixed: true,
+    minLevel: 1,
   },
   {
     id: 'table-5m',
@@ -152,7 +91,7 @@ export const TOUR_ARENAS: TourArena[] = [
     trophyLoss: 15,
     aiDifficulty: 'medium',
     theme: 'tour_blue',
-    ruleLabel: '5M Entry · Pro Blue Felt',
+    ruleLabel: 'Fixed 5M Entry · Pro Blue Felt',
     cardFrom: '#0284C7',
     cardTo: '#172554',
     accentColor: '#38BDF8',
@@ -160,11 +99,13 @@ export const TOUR_ARENAS: TourArena[] = [
     ringColor: '#38BDF8',
     ringGem: '#C084FC',
     ringBadge: '5M',
+    isFixed: true,
+    minLevel: 1,
   },
   {
     id: 'table-10m',
     name: '10M TABLE',
-    subtitle: 'Royal Legend VIP Arena',
+    subtitle: 'Royal Legend VIP',
     entryFee: 10_000_000,
     prize: 20_000_000,
     trophyTarget: 500,
@@ -172,7 +113,7 @@ export const TOUR_ARENAS: TourArena[] = [
     trophyLoss: 25,
     aiDifficulty: 'hard',
     theme: 'royal_purple',
-    ruleLabel: '10M Entry · Royal Purple',
+    ruleLabel: 'Fixed 10M Entry · Royal Purple',
     cardFrom: '#7E22CE',
     cardTo: '#1E1B4B',
     accentColor: '#E879F9',
@@ -181,7 +122,127 @@ export const TOUR_ARENAS: TourArena[] = [
     ringGem: '#A855F7',
     ringBadge: '10M',
     featuredCueId: 'cue-royal-reign',
+    isFixed: true,
+    minLevel: 1,
   },
+  {
+    id: 'table-50m',
+    name: '50M TABLE',
+    subtitle: 'Emerald High-Roller VIP',
+    entryFee: 50_000_000,
+    prize: 100_000_000,
+    trophyTarget: 750,
+    trophyWin: 80,
+    trophyLoss: 30,
+    aiDifficulty: 'hard',
+    theme: 'emerald',
+    ruleLabel: 'Fixed 50M Entry · VIP Felt',
+    cardFrom: '#047857',
+    cardTo: '#052E16',
+    accentColor: '#FACC15',
+    ringName: '50M Emerald VIP Ring',
+    ringColor: '#FACC15',
+    ringGem: '#10B981',
+    ringBadge: '50M',
+    featuredCueId: 'cue-072',
+    isFixed: true,
+    minLevel: 2,
+  },
+  {
+    id: 'table-100m',
+    name: '100M TABLE',
+    subtitle: 'Diamond Pro Masters',
+    entryFee: 100_000_000,
+    prize: 200_000_000,
+    trophyTarget: 1100,
+    trophyWin: 95,
+    trophyLoss: 35,
+    aiDifficulty: 'hard',
+    theme: 'tour_blue',
+    ruleLabel: 'Fixed 100M Entry · Diamond Cloth',
+    cardFrom: '#1D4ED8',
+    cardTo: '#090D16',
+    accentColor: '#67E8F9',
+    ringName: '100M Diamond Ring',
+    ringColor: '#67E8F9',
+    ringGem: '#3B82F6',
+    ringBadge: '100M',
+    featuredCueId: 'cue-094',
+    isFixed: true,
+    minLevel: 3,
+  },
+  {
+    id: 'table-200m',
+    name: '200M KING TABLE',
+    subtitle: 'Grand King Championship',
+    entryFee: 200_000_000,
+    prize: 400_000_000,
+    trophyTarget: 1500,
+    trophyWin: 120,
+    trophyLoss: 45,
+    aiDifficulty: 'hard',
+    theme: 'royal_purple',
+    ruleLabel: 'Fixed 200M Entry · King Rules',
+    cardFrom: '#A21CAF',
+    cardTo: '#1E1B4B',
+    accentColor: '#FDE047',
+    ringName: '200M King Ring',
+    ringColor: '#FDE047',
+    ringGem: '#EC4899',
+    ringBadge: '200M',
+    featuredCueId: 'cue-royal-reign',
+    isFixed: true,
+    minLevel: 5,
+  },
+  {
+    id: 'table-500m',
+    name: '500M LEGEND TABLE',
+    subtitle: 'Obsidian Elite Masters',
+    entryFee: 500_000_000,
+    prize: 1_000_000_000,
+    trophyTarget: 2200,
+    trophyWin: 160,
+    trophyLoss: 60,
+    aiDifficulty: 'hard',
+    theme: 'obsidian',
+    ruleLabel: 'Fixed 500M Entry · Legend Cloth',
+    cardFrom: '#B91C1C',
+    cardTo: '#09090B',
+    accentColor: '#FB923C',
+    ringName: '500M Obsidian Ring',
+    ringColor: '#FB923C',
+    ringGem: '#EF4444',
+    ringBadge: '500M',
+    featuredCueId: 'cue-royal-reign',
+    isFixed: true,
+    minLevel: 8,
+  },
+  {
+    id: 'table-1b',
+    name: '1B CROWN TABLE',
+    subtitle: 'Billionaire World Throne',
+    entryFee: 1_000_000_000,
+    prize: 2_000_000_000,
+    trophyTarget: 3000,
+    trophyWin: 250,
+    trophyLoss: 90,
+    aiDifficulty: 'hard',
+    theme: 'royal_purple',
+    ruleLabel: 'Fixed 1B Entry · World Crown',
+    cardFrom: '#CA8A04',
+    cardTo: '#3B0764',
+    accentColor: '#FEF08A',
+    ringName: '1B World Crown Ring',
+    ringColor: '#FEF08A',
+    ringGem: '#F59E0B',
+    ringBadge: '1B',
+    featuredCueId: 'cue-royal-reign',
+    isFixed: true,
+    minLevel: 10,
+  },
+];
+
+export const CLASSIC_TOUR_TABLES: TourArena[] = [
   {
     id: 'london',
     name: 'LONDON PUB',
@@ -322,6 +383,48 @@ export const TOUR_ARENAS: TourArena[] = [
     ringGem: '#C084FC',
     ringBadge: 'VIP',
     featuredCueId: 'cue-royal-reign',
+  },
+];
+
+export const TOUR_ARENAS: TourArena[] = [...FIXED_RING_TABLES, ...CLASSIC_TOUR_TABLES];
+
+export interface InboxMessageDef {
+  id: string;
+  title: string;
+  body: string;
+  dateLabel: string;
+  rewardCoins: number;
+  rewardCash: number;
+  category: 'update' | 'reward' | 'system';
+}
+
+export const INBOX_MESSAGES: InboxMessageDef[] = [
+  {
+    id: 'msg-fixed-rings-v7',
+    title: 'New Fixed Ring Tables: 1M to 1B!',
+    body: 'Permanent Ring Tables (1M, 5M, 10M, 50M, 100M, 200M, 500M, 1B) are now locked with fixed entry fees and guaranteed prize pools. Collect your celebration bonus!',
+    dateLabel: 'New Update',
+    rewardCoins: 1_000_000,
+    rewardCash: 10,
+    category: 'update',
+  },
+  {
+    id: 'msg-pool-pass-100',
+    title: '100-Level Pool Pass Season Live!',
+    body: 'Play matches and complete missions to climb all 100 Pool Pass tiers packed with Legendary cues, avatars, banners, golden frames, table skins, diamonds, and mystery boxes.',
+    dateLabel: 'Season Event',
+    rewardCoins: 500_000,
+    rewardCash: 5,
+    category: 'reward',
+  },
+  {
+    id: 'msg-permanent-id',
+    title: 'Permanent Player ID Protected',
+    body: 'Your unique 8 Ball King Player ID, level, coins, winnings, cues, rings, and match history remain locked across updates. Save a backup anytime in Profile.',
+    dateLabel: 'Account Safety',
+    rewardCoins: 250_000,
+    rewardCash: 3,
+    category: 'system',
   },
 ];
 
@@ -541,24 +644,62 @@ export interface PoolPassTierDef {
   premiumAvatarId?: string;
   premiumBannerId?: string;
   premiumFrameId?: string;
+  premiumTableSkin?: 'obsidian' | 'royal_purple' | 'tour_blue' | 'emerald';
   label: string;
 }
 
 export const POOL_PASS_PREMIUM_COST_CASH = 35;
-export const POOL_PASS_MAX_XP = 1500;
+export const POOL_PASS_TOTAL_TIERS = 100;
+export const POOL_PASS_MAX_XP = 10_000;
 
-export const SEASON_PASS_TIERS: PoolPassTierDef[] = [
-  { tier: 1, xpNeeded: 60, coins: 200_000, cash: 2, freeStickerId: 'chicken', premiumCoins: 750_000, premiumCash: 6, premiumCueId: 'cue-048', premiumBannerId: 'gold-monarch', label: 'Starter Kickoff' },
-  { tier: 2, xpNeeded: 160, coins: 350_000, cash: 3, freeBox: true, premiumCoins: 1_000_000, premiumCash: 8, premiumRingId: 'pool-pass-ring', premiumFrameId: 'emerald-vip', premiumBox: true, label: 'Pass Ring' },
-  { tier: 3, xpNeeded: 280, coins: 500_000, cash: 4, freeStickerId: 'clover', premiumCoins: 1_500_000, premiumCash: 10, premiumStickerId: 'crown', premiumAvatarId: 'neon-viper', label: 'Crown Crest' },
-  { tier: 4, xpNeeded: 420, coins: 750_000, cash: 5, freeBox: true, premiumCoins: 2_000_000, premiumCash: 12, premiumBannerId: 'sapphire-pro', premiumBox: true, label: 'Treasure Box' },
-  { tier: 5, xpNeeded: 580, coins: 1_000_000, cash: 6, freeCueId: 'cue-052', premiumCoins: 2_500_000, premiumCash: 15, premiumCueId: 'cue-072', premiumFrameId: 'sapphire-ice', label: 'Epic Cue Tier' },
-  { tier: 6, xpNeeded: 760, coins: 1_250_000, cash: 8, freeStickerId: 'diamond', premiumCoins: 3_000_000, premiumCash: 18, premiumStickerId: 'lightning', premiumBannerId: 'crimson-dragon', label: 'High Roller' },
-  { tier: 7, xpNeeded: 940, coins: 1_500_000, cash: 10, freeBox: true, premiumCoins: 4_000_000, premiumCash: 22, premiumAvatarId: 'royal-phantom', premiumBox: true, label: 'Elite Vault' },
-  { tier: 8, xpNeeded: 1120, coins: 2_000_000, cash: 12, freeStickerId: 'flame8', premiumCoins: 5_000_000, premiumCash: 26, premiumStickerId: 'phoenix', premiumFrameId: 'royal-amethyst', label: 'Phoenix Seal' },
-  { tier: 9, xpNeeded: 1320, coins: 3_000_000, cash: 15, freeBox: true, premiumCoins: 7_500_000, premiumCash: 35, premiumCueId: 'cue-094', premiumStickerId: 'dragon', label: 'Legendary Cue' },
-  { tier: 10, xpNeeded: 1500, coins: 5_000_000, cash: 25, freeCueId: 'cue-060', premiumCoins: 12_000_000, premiumCash: 50, premiumCueId: 'cue-royal-reign', premiumRingId: 'mythic-pass-ring', premiumBannerId: 'mythic-galaxy', premiumFrameId: 'king-mythic', premiumStickerId: 'trophy_cup', label: 'King Finale' },
-];
+const PASS_STICKERS = ['chicken', 'clover', 'crown', 'diamond', 'lightning', 'flame8', 'phoenix', 'dragon', 'trophy_cup'];
+const PASS_FREE_CUES = ['cue-048', 'cue-052', 'cue-060', 'cue-072'];
+const PASS_PREM_CUES = ['cue-048', 'cue-072', 'cue-084', 'cue-094', 'cue-royal-reign'];
+const PASS_AVATARS = ['neon-viper', 'royal-phantom', 'king-hustler', 'queen-shark'];
+const PASS_BANNERS = ['gold-monarch', 'sapphire-pro', 'crimson-dragon', 'mythic-galaxy'];
+const PASS_FRAMES = ['emerald-vip', 'sapphire-ice', 'royal-amethyst', 'king-mythic'];
+const PASS_SKINS: Array<'obsidian' | 'royal_purple' | 'tour_blue' | 'emerald'> = ['emerald', 'tour_blue', 'royal_purple', 'obsidian'];
+
+export const SEASON_PASS_TIERS: PoolPassTierDef[] = Array.from({ length: POOL_PASS_TOTAL_TIERS }, (_, idx) => {
+  const tier = idx + 1;
+  const xpNeeded = tier * 100;
+  const isMilestone10 = tier % 10 === 0;
+  const isMilestone5 = tier % 5 === 0;
+  const isBoxFree = tier % 4 === 0;
+  const isBoxPrem = tier % 3 === 0;
+
+  return {
+    tier,
+    xpNeeded,
+    coins: Math.round((150_000 + tier * 65_000) / 10_000) * 10_000,
+    cash: isMilestone10 ? 15 : isMilestone5 ? 6 : 2 + (tier % 3),
+    freeCueId: tier % 20 === 5 ? PASS_FREE_CUES[Math.floor(tier / 20) % PASS_FREE_CUES.length] : undefined,
+    freeStickerId: !isBoxFree && tier % 6 === 1 ? PASS_STICKERS[Math.floor(tier / 6) % PASS_STICKERS.length] : undefined,
+    freeBox: isBoxFree,
+    premiumCoins: Math.round((500_000 + tier * 180_000) / 25_000) * 25_000,
+    premiumCash: isMilestone10 ? 30 : isMilestone5 ? 12 : 4 + (tier % 5),
+    premiumCueId: tier === 100 ? 'cue-royal-reign' : tier % 10 === 0 ? PASS_PREM_CUES[(tier / 10) % PASS_PREM_CUES.length] : undefined,
+    premiumStickerId: tier % 7 === 0 ? PASS_STICKERS[Math.floor(tier / 7) % PASS_STICKERS.length] : undefined,
+    premiumRingId: tier === 2 ? 'pool-pass-ring' : tier === 100 || tier === 50 ? 'mythic-pass-ring' : undefined,
+    premiumBox: isBoxPrem,
+    premiumAvatarId: tier % 25 === 0 || tier === 3 ? PASS_AVATARS[Math.floor(tier / 25) % PASS_AVATARS.length] : undefined,
+    premiumBannerId: tier % 20 === 0 || tier === 1 ? PASS_BANNERS[Math.floor(tier / 20) % PASS_BANNERS.length] : undefined,
+    premiumFrameId: tier % 15 === 0 || tier === 2 ? PASS_FRAMES[Math.floor(tier / 15) % PASS_FRAMES.length] : undefined,
+    premiumTableSkin: tier % 25 === 0 ? PASS_SKINS[Math.floor(tier / 25) % PASS_SKINS.length] : undefined,
+    label:
+      tier === 100
+        ? 'World King Finale'
+        : tier === 50
+        ? 'Halfway Legend'
+        : tier === 1
+        ? 'Starter Kickoff'
+        : isMilestone10
+        ? `Tier ${tier} Milestone`
+        : isMilestone5
+        ? `Tier ${tier} Bonus`
+        : `Tier ${tier}`,
+  };
+});
 
 export const LUCKY_WHEEL_SLICES = [
   { label: '2K', coins: 2000, cash: 0, xp: 40, color: '#059669' },
