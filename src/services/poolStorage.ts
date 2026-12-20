@@ -8,7 +8,7 @@ const STATS_KEY = 'alfaj_pool_stats_v2';
 const PERMANENT_UID_KEY = 'alfaj_permanent_player_id_v1';
 const PERMANENT_SID_KEY = 'alfaj_permanent_session_id_v1';
 const PENDING_ESCROW_KEY = '8bk_pending_escrow_v1';
-const CURRENT_SCHEMA_VERSION = 7;
+const CURRENT_SCHEMA_VERSION = 8;
 
 export interface PendingMatchEscrow {
   matchId: string;
@@ -135,6 +135,7 @@ export const DEFAULT_STATS: PlayerStats = {
   unlockedFrameIds: [...STARTER_FRAMES],
   schemaVersion: CURRENT_SCHEMA_VERSION,
   rings: ['royal-purple-ring'],
+  claimableRings: [],
   equippedRingId: 'royal-purple-ring',
   ringWinsByTour: {},
   tourTrophies: {},
@@ -158,15 +159,17 @@ export const DEFAULT_STATS: PlayerStats = {
   processedMatchIds: [],
   claimedInboxIds: [],
   club: null,
-  unlockedTableSkins: ['royal_purple', 'emerald', 'tour_blue'],
+  unlockedTableSkins: ['royal_purple', 'emerald', 'tour_blue', 'crimson_filigree', 'arctic_maple', 'obsidian'],
+  linkedProviders: {},
 };
 
 export function loadPoolSettings(): GameSettings {
   const validModes = ['vs_ai', 'local_2p', 'practice', 'offline'] as const;
   const validDiffs = ['easy', 'medium', 'hard'] as const;
-  const validThemes = ['royal_purple', 'emerald', 'tour_blue', 'obsidian'] as const;
+  const validThemes = ['royal_purple', 'emerald', 'tour_blue', 'obsidian', 'crimson_filigree', 'arctic_maple'] as const;
   const validSpeeds = ['slow', 'normal', 'fast', 'ultra_fast'] as const;
   const validQualities = ['high', 'balanced', 'fallback'] as const;
+  const validEffects = ['auto', 'fire', 'lightning', 'golden', 'diamond', 'neon', 'rainbow', 'crown'] as const;
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return { ...DEFAULT_GAME_SETTINGS };
@@ -191,6 +194,11 @@ export function loadPoolSettings(): GameSettings {
         : DEFAULT_GAME_SETTINGS.graphicsQuality,
       cuePowerPercent: Math.max(1, Math.min(100, Number(parsed.cuePowerPercent ?? 100))),
       aimSensitivity: Math.max(0.25, Math.min(2.0, Number(parsed.aimSensitivity ?? 1.0) || 1.0)),
+      animationsEnabled: parsed.animationsEnabled !== false,
+      effectIntensity: Math.max(0, Math.min(100, Number(parsed.effectIntensity ?? 85))),
+      cueEffectOverride: validEffects.includes(parsed.cueEffectOverride as (typeof validEffects)[number])
+        ? parsed.cueEffectOverride!
+        : 'auto',
     };
   } catch {
     return { ...DEFAULT_GAME_SETTINGS };
@@ -225,8 +233,10 @@ export function loadPoolStats(): PlayerStats {
         matchHistory: [],
         processedMatchIds: [],
         claimedInboxIds: [],
+        claimableRings: [],
         club: null,
-        unlockedTableSkins: ['royal_purple', 'emerald', 'tour_blue'],
+        unlockedTableSkins: ['royal_purple', 'emerald', 'tour_blue', 'crimson_filigree', 'arctic_maple', 'obsidian'],
+        linkedProviders: {},
       };
       savePoolStats(fresh);
       return fresh;
@@ -267,6 +277,9 @@ export function loadPoolStats(): PlayerStats {
       rings: Array.isArray(parsed.rings)
         ? Array.from(new Set(['royal-purple-ring', ...parsed.rings]))
         : ['royal-purple-ring'],
+      claimableRings: Array.isArray(parsed.claimableRings)
+        ? Array.from(new Set(parsed.claimableRings))
+        : [],
       equippedRingId:
         parsed.equippedRingId === null
           ? null
@@ -317,8 +330,21 @@ export function loadPoolStats(): PlayerStats {
         : [],
       club: parsed.club && typeof parsed.club.name === 'string' ? parsed.club : null,
       unlockedTableSkins: Array.isArray(parsed.unlockedTableSkins)
-        ? Array.from(new Set(['royal_purple', 'emerald', 'tour_blue', ...parsed.unlockedTableSkins]))
-        : ['royal_purple', 'emerald', 'tour_blue'],
+        ? Array.from(
+            new Set([
+              'royal_purple',
+              'emerald',
+              'tour_blue',
+              'crimson_filigree',
+              'arctic_maple',
+              'obsidian',
+              ...parsed.unlockedTableSkins,
+            ])
+          )
+        : ['royal_purple', 'emerald', 'tour_blue', 'crimson_filigree', 'arctic_maple', 'obsidian'],
+      linkedProviders: parsed.linkedProviders && typeof parsed.linkedProviders === 'object'
+        ? { ...parsed.linkedProviders }
+        : {},
     };
 
     // Auto-refund any pending escrow left behind by a crash/reload before a paid match started
@@ -350,8 +376,10 @@ export function loadPoolStats(): PlayerStats {
       matchHistory: [],
       processedMatchIds: [],
       claimedInboxIds: [],
+      claimableRings: [],
       club: null,
-      unlockedTableSkins: ['royal_purple', 'emerald', 'tour_blue'],
+      unlockedTableSkins: ['royal_purple', 'emerald', 'tour_blue', 'crimson_filigree', 'arctic_maple', 'obsidian'],
+      linkedProviders: {},
     };
   }
 }
@@ -419,6 +447,117 @@ export function parseImportedProgress(
   } catch {
     return null;
   }
+}
+
+export function mergePlayerStatsSafely(local: PlayerStats, incoming: Partial<PlayerStats>): PlayerStats {
+  // CRITICAL: NEVER overwrite richer player progress or permanent ID with empty/starter account data!
+  const localScore =
+    (local.matchesPlayed || 0) * 100 +
+    (local.level || 1) * 50 +
+    (local.wins || 0) * 40 +
+    (local.rings?.length || 0) * 30;
+  const incomingScore =
+    (Number(incoming.matchesPlayed) || 0) * 100 +
+    (Number(incoming.level) || 1) * 50 +
+    (Number(incoming.wins) || 0) * 40 +
+    (Array.isArray(incoming.rings) ? incoming.rings.length : 0) * 30;
+  const incomingIsRicher = incomingScore > localScore;
+
+  const hasValidIncomingUid = Boolean(
+    incoming.uid && incoming.uid.startsWith('8BK-') && incoming.uid !== '8BK-00000000'
+  );
+  const hasValidLocalUid = Boolean(
+    local.uid && local.uid.startsWith('8BK-') && local.uid !== '8BK-00000000'
+  );
+  const preservedUid =
+    hasValidLocalUid && !incomingIsRicher
+      ? local.uid
+      : hasValidIncomingUid
+      ? incoming.uid!
+      : local.uid;
+  const mergedCueLevels: Record<string, number> = { ...local.cueLevels };
+  if (incoming.cueLevels) {
+    for (const [k, v] of Object.entries(incoming.cueLevels)) {
+      mergedCueLevels[k] = Math.max(mergedCueLevels[k] ?? 0, Number(v) || 1);
+    }
+  }
+  const mergedRingWins: Record<string, number> = { ...local.ringWinsByTour };
+  if (incoming.ringWinsByTour) {
+    for (const [k, v] of Object.entries(incoming.ringWinsByTour)) {
+      mergedRingWins[k] = Math.max(mergedRingWins[k] ?? 0, Number(v) || 0);
+    }
+  }
+  const mergedTourTrophies: Record<string, number> = { ...local.tourTrophies };
+  if (incoming.tourTrophies) {
+    for (const [k, v] of Object.entries(incoming.tourTrophies)) {
+      mergedTourTrophies[k] = Math.max(mergedTourTrophies[k] ?? 0, Number(v) || 0);
+    }
+  }
+  const historyMap = new Map<string, (typeof local.matchHistory)[number]>();
+  for (const h of [...(local.matchHistory || []), ...(incoming.matchHistory || [])]) {
+    if (h?.matchId) historyMap.set(h.matchId, h);
+  }
+  const mergedHistory = Array.from(historyMap.values())
+    .sort((a, b) => b.timestamp - a.timestamp)
+    .slice(0, 50);
+
+  const mergedRings = Array.from(new Set([...(local.rings || []), ...(incoming.rings || [])]));
+  const mergedClaimable = Array.from(
+    new Set([...(local.claimableRings || []), ...(incoming.claimableRings || [])])
+  ).filter((id) => !mergedRings.includes(id));
+
+  const merged: PlayerStats = {
+    ...local,
+    ...(incomingIsRicher ? incoming : {}),
+    uid: preservedUid,
+    sid: local.sid || incoming.sid || generateId('SID'),
+    schemaVersion: CURRENT_SCHEMA_VERSION,
+    coins: Math.max(local.coins, Number(incoming.coins) || 0),
+    cash: Math.max(local.cash, Number(incoming.cash) || 0),
+    level: Math.max(local.level, Number(incoming.level) || 1),
+    xp: Math.max(local.xp, Number(incoming.xp) || 0),
+    trophies: Math.max(local.trophies, Number(incoming.trophies) || 0),
+    winChips: Math.max(local.winChips, Number(incoming.winChips) || 0),
+    matchesPlayed: Math.max(local.matchesPlayed, Number(incoming.matchesPlayed) || 0),
+    wins: Math.max(local.wins, Number(incoming.wins) || 0),
+    losses: Math.max(local.losses, Number(incoming.losses) || 0),
+    ballsPocketed: Math.max(local.ballsPocketed, Number(incoming.ballsPocketed) || 0),
+    bestStreak: Math.max(local.bestStreak, Number(incoming.bestStreak) || 0),
+    seasonXp: Math.max(local.seasonXp, Number(incoming.seasonXp) || 0),
+    poolPassPremium: Boolean(local.poolPassPremium || incoming.poolPassPremium),
+    rings: mergedRings,
+    claimableRings: mergedClaimable,
+    ringWinsByTour: mergedRingWins,
+    tourTrophies: mergedTourTrophies,
+    cueLevels: mergedCueLevels,
+    unlockedAvatarIds: Array.from(new Set([...(local.unlockedAvatarIds || []), ...(incoming.unlockedAvatarIds || [])])),
+    unlockedBannerIds: Array.from(new Set([...(local.unlockedBannerIds || []), ...(incoming.unlockedBannerIds || [])])),
+    unlockedFrameIds: Array.from(new Set([...(local.unlockedFrameIds || []), ...(incoming.unlockedFrameIds || [])])),
+    unlockedStickerIds: Array.from(new Set([...(local.unlockedStickerIds || []), ...(incoming.unlockedStickerIds || [])])),
+    unlockedTableSkins: Array.from(new Set([...(local.unlockedTableSkins || []), ...(incoming.unlockedTableSkins || [])])),
+    claimedTrophyMilestones: Array.from(
+      new Set([...(local.claimedTrophyMilestones || []), ...(incoming.claimedTrophyMilestones || [])])
+    ),
+    seasonClaimedTiers: Array.from(new Set([...(local.seasonClaimedTiers || []), ...(incoming.seasonClaimedTiers || [])])),
+    seasonPremiumClaimedTiers: Array.from(
+      new Set([...(local.seasonPremiumClaimedTiers || []), ...(incoming.seasonPremiumClaimedTiers || [])])
+    ),
+    claimedInboxIds: Array.from(new Set([...(local.claimedInboxIds || []), ...(incoming.claimedInboxIds || [])])),
+    processedMatchIds: Array.from(
+      new Set([...(local.processedMatchIds || []), ...(incoming.processedMatchIds || [])])
+    ).slice(-150),
+    matchHistory: mergedHistory,
+    linkedProviders: {
+      ...(local.linkedProviders || {}),
+      ...(incoming.linkedProviders || {}),
+    },
+  };
+  try {
+    localStorage.setItem(PERMANENT_UID_KEY, merged.uid);
+  } catch {
+    // ignore
+  }
+  return merged;
 }
 
 export function formatChips(n: number): string {

@@ -24,7 +24,13 @@ export type GameMode = 'vs_ai' | 'local_2p' | 'practice' | 'offline';
 
 export type AiDifficulty = 'easy' | 'medium' | 'hard';
 
-export type TableThemeId = 'royal_purple' | 'emerald' | 'tour_blue' | 'obsidian';
+export type TableThemeId =
+  | 'royal_purple'
+  | 'emerald'
+  | 'tour_blue'
+  | 'obsidian'
+  | 'crimson_filigree'
+  | 'arctic_maple';
 
 export type GraphicsQuality = 'high' | 'balanced' | 'fallback';
 
@@ -33,6 +39,38 @@ export type BallSpeedMode = 'slow' | 'normal' | 'fast' | 'ultra_fast';
 export type BallGroup = 'solid' | 'stripe';
 
 export type CueTier = 'classic' | 'pro' | 'rare' | 'epic' | 'legendary';
+
+export type CueEffectStyle =
+  | 'auto'
+  | 'fire'
+  | 'lightning'
+  | 'golden'
+  | 'diamond'
+  | 'neon'
+  | 'rainbow'
+  | 'crown';
+
+export type RingRarity =
+  | 'bronze'
+  | 'silver'
+  | 'gold'
+  | 'diamond'
+  | 'emerald'
+  | 'ruby'
+  | 'legendary'
+  | 'seasonal';
+
+export interface LinkedProviderProfile {
+  providerId: string;
+  email?: string;
+  name?: string;
+  linkedAt: number;
+}
+
+export interface LinkedProviders {
+  google?: LinkedProviderProfile;
+  facebook?: LinkedProviderProfile;
+}
 
 export interface Quaternion {
   w: number;
@@ -113,6 +151,8 @@ export interface TourArena {
   ringColor: string;
   ringGem: string;
   ringBadge: string;
+  ringRarity?: RingRarity;
+  ringWinsRequired?: number; // 5 or 6 verified match wins
   featuredCueId?: string;
   isFixed?: boolean;
   minLevel?: number;
@@ -198,6 +238,9 @@ export interface GameSettings {
   ballSpeed: BallSpeedMode;
   cuePowerPercent: number; // 1 to 100
   aimSensitivity: number; // 0.25 to 2.0
+  animationsEnabled: boolean;
+  effectIntensity: number; // 0 to 100
+  cueEffectOverride: CueEffectStyle;
   soundEnabled: boolean;
   musicEnabled: boolean;
   showAimGuide: boolean;
@@ -238,7 +281,8 @@ export interface PlayerStats {
   frameId: string;
   unlockedFrameIds: string[];
   schemaVersion: number;
-  rings: string[]; // tour IDs or special ring IDs won
+  rings: string[]; // tour IDs or special ring IDs claimed/owned
+  claimableRings: string[]; // rings whose win requirement (5/5 or 6/6) is met, ready to claim
   equippedRingId: string | null;
   ringWinsByTour: Record<string, number>;
   tourTrophies: Record<string, number>;
@@ -263,6 +307,7 @@ export interface PlayerStats {
   claimedInboxIds: string[];
   club: PlayerClub | null;
   unlockedTableSkins: TableThemeId[];
+  linkedProviders: LinkedProviders;
 }
 
 export interface GameOverSummary {
@@ -277,6 +322,8 @@ export interface GameOverSummary {
   trophiesDelta: number;
   xpEarned: number;
   ringEarnedName: string | null;
+  ringClaimableId?: string | null;
+  ringProgressText?: string | null;
   chestEarned: boolean;
 }
 

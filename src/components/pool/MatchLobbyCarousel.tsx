@@ -11,6 +11,7 @@ import {
   Lock,
   ShieldCheck,
   Crosshair,
+  Sparkles,
 } from 'lucide-react';
 import { BallSpeedMode, GameSettings, LobbyModal, PlayerStats, TourArena } from '../../types/pool';
 import { BALL_SPEED_CONFIGS } from '../../game/poolConstants';
@@ -32,6 +33,7 @@ interface MatchLobbyCarouselProps {
   onSelectArena: (arena: TourArena) => void;
   onFindOnlineArena?: (arena: TourArena) => void;
   onSetEntryFee?: (tourId: string, fee: number) => void;
+  onClaimRing?: (ringId: string) => void;
 }
 
 const SPEED_MODES: BallSpeedMode[] = ['slow', 'normal', 'fast'];
@@ -48,6 +50,7 @@ export const MatchLobbyCarousel: React.FC<MatchLobbyCarouselProps> = ({
   onUpdateSettings,
   onSelectArena,
   onFindOnlineArena,
+  onClaimRing,
 }) => {
   const [category, setCategory] = useState<'fixed' | 'classic'>('fixed');
   const tables = category === 'fixed' ? FIXED_RING_TABLES : CLASSIC_TOUR_TABLES;
@@ -159,22 +162,26 @@ export const MatchLobbyCarousel: React.FC<MatchLobbyCarouselProps> = ({
       {/* Permanent Ring Table Selection Cards */}
       <main className="relative z-10 flex-1 min-h-0 flex items-center overflow-x-auto px-4 py-3 gap-3 sm:gap-4 snap-x snap-mandatory">
         {tables.map((arena: TourArena) => {
-          const curTrophies = stats.tourTrophies[arena.id] ?? 0;
+          const curWins = stats.ringWinsByTour[arena.id] ?? 0;
+          const winsReq = arena.ringWinsRequired ?? 5;
+          const winsRemaining = Math.max(0, winsReq - curWins);
           const hasRing = stats.rings.includes(arena.id);
-          const minLevel = arena.minLevel ?? 1;
-          const levelUnlocked = stats.level >= minLevel;
-          // Fixed Ring Tables NEVER mutate entryFee or prize randomly!
+          const isClaimable = !hasRing && (stats.claimableRings ?? []).includes(arena.id);
+          // Fixed Ring Tables NEVER mutate entryFee or prize randomly, and ALL tables are unlocked!
           const entry = arena.entryFee;
           const prize = arena.prize;
           const canAfford = stats.coins >= entry;
-          const isUnlocked = levelUnlocked && canAfford;
-          const pct = Math.min(100, Math.round((curTrophies / arena.trophyTarget) * 100));
+          const pct = Math.min(100, Math.round((curWins / winsReq) * 100));
 
           return (
             <div
               key={arena.id}
-              className={`snap-center shrink-0 w-[238px] sm:w-[266px] h-full max-h-[290px] rounded-2xl border-2 shadow-[0_16px_38px_rgba(0,0,0,0.68)] p-3 flex flex-col justify-between relative overflow-hidden ${
-                isUnlocked ? 'border-amber-300/60' : 'border-white/20'
+              className={`snap-center shrink-0 w-[244px] sm:w-[272px] h-full max-h-[304px] rounded-2xl border-2 shadow-[0_16px_38px_rgba(0,0,0,0.68)] p-3 flex flex-col justify-between relative overflow-hidden ${
+                isClaimable
+                  ? 'border-yellow-300 shadow-[0_0_24px_rgba(250,204,21,0.45)]'
+                  : canAfford
+                  ? 'border-amber-300/65'
+                  : 'border-emerald-300/35'
               }`}
               style={{
                 background: `linear-gradient(155deg, ${arena.cardFrom}, ${arena.cardTo})`,
@@ -182,28 +189,28 @@ export const MatchLobbyCarousel: React.FC<MatchLobbyCarouselProps> = ({
             >
               {/* Top Status Strip */}
               <div className="flex items-center justify-between gap-1 text-[9px] font-black uppercase">
-                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/40 border border-white/15 text-emerald-300">
-                  <ShieldCheck className="w-2.5 h-2.5" />
-                  {arena.isFixed ? 'Fixed Table' : 'Classic'}
+                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/45 border border-white/15 text-amber-200">
+                  <ShieldCheck className="w-2.5 h-2.5 text-emerald-300" />
+                  {arena.ringRarity ? arena.ringRarity : arena.isFixed ? 'Fixed' : 'Classic'}
                 </span>
                 <span
                   className={`flex items-center gap-1 px-1.5 py-0.5 rounded border ${
-                    !levelUnlocked
-                      ? 'bg-rose-950/75 border-rose-400/50 text-rose-200'
+                    isClaimable
+                      ? 'bg-amber-400 text-[#1e1202] border-yellow-100 animate-pulse'
+                      : hasRing
+                      ? 'bg-purple-900/80 border-purple-300/60 text-purple-100'
                       : canAfford
                       ? 'bg-emerald-950/75 border-emerald-400/50 text-emerald-200'
-                      : 'bg-amber-950/75 border-amber-400/50 text-amber-200'
+                      : 'bg-sky-950/75 border-sky-400/50 text-sky-200'
                   }`}
                 >
-                  {!levelUnlocked ? (
-                    <>
-                      <Lock className="w-2.5 h-2.5" /> LV {minLevel} Req
-                    </>
-                  ) : canAfford ? (
-                    'Unlocked · AI Ready'
-                  ) : (
-                    `Need ${formatChips(entry - stats.coins)}`
-                  )}
+                  {isClaimable
+                    ? 'Ring Ready!'
+                    : hasRing
+                    ? 'Ring Owned'
+                    : canAfford
+                    ? 'Unlocked · Ready'
+                    : `Need ${formatChips(entry - stats.coins)}`}
                 </span>
               </div>
 
@@ -216,35 +223,40 @@ export const MatchLobbyCarousel: React.FC<MatchLobbyCarouselProps> = ({
                   <div className="text-[10px] font-semibold text-white/80 truncate">
                     {arena.subtitle}
                   </div>
-                  <div className="text-[8.5px] font-bold text-amber-200/85 mt-0.5">
-                    {arena.ruleLabel}
+                  <div className="text-[8.5px] font-bold text-amber-200/90 mt-0.5">
+                    {arena.ringName} · {arena.ruleLabel}
                   </div>
                 </div>
                 <TableRingBadge
                   badge={arena.ringBadge}
                   ringColor={arena.ringColor}
                   ringGem={arena.ringGem}
+                  rarity={arena.ringRarity}
                   size="md"
-                  owned={hasRing}
+                  owned={hasRing || isClaimable}
                   equipped={stats.equippedRingId === arena.id}
                 />
               </div>
 
-              {/* Trophy Progress */}
+              {/* Tournament Ring Progress (0/5 or 0/6 wins) */}
               <div className="bg-black/35 rounded-xl p-2 border border-white/15">
                 <div className="flex items-center justify-between text-[10px] font-bold mb-1">
                   <span className="flex items-center gap-1 text-amber-300">
                     <Trophy className="w-3 h-3" />
-                    {hasRing ? 'Ring Earned!' : `+${arena.trophyWin} / -${arena.trophyLoss}`}
+                    {hasRing
+                      ? 'Champion Ring!'
+                      : isClaimable
+                      ? 'Tap Claim Ring'
+                      : `${winsRemaining} win${winsRemaining === 1 ? '' : 's'} to ring`}
                   </span>
                   <span className="font-mono text-white">
-                    {curTrophies}/{arena.trophyTarget}
+                    {Math.min(curWins, winsReq)}/{winsReq}
                   </span>
                 </div>
                 <div className="h-2 rounded-full bg-black/60 overflow-hidden">
                   <div
                     className="h-full bg-gradient-to-r from-amber-400 to-yellow-200 transition-all"
-                    style={{ width: `${Math.max(hasRing ? 100 : 4, pct)}%` }}
+                    style={{ width: `${Math.max(hasRing || isClaimable ? 100 : curWins > 0 ? 12 : 4, pct)}%` }}
                   />
                 </div>
               </div>
@@ -264,47 +276,56 @@ export const MatchLobbyCarousel: React.FC<MatchLobbyCarouselProps> = ({
                 </div>
               </div>
 
-              {/* Play Buttons */}
-              <div className="flex items-center gap-1.5">
+              {/* Action Buttons */}
+              {isClaimable && onClaimRing ? (
                 <button
                   type="button"
-                  disabled={isStartingMatch || !levelUnlocked}
-                  onClick={() => onSelectArena({ ...arena, entryFee: entry, prize })}
-                  className={`flex-1 flex items-center justify-center gap-1 py-2 rounded-xl font-['Outfit'] text-xs sm:text-sm font-black shadow-lg active:scale-95 transition disabled:opacity-50 disabled:cursor-not-allowed ${
-                    isUnlocked
-                      ? 'bg-gradient-to-r from-emerald-400 to-green-300 text-[#03140b]'
-                      : 'bg-white/15 text-white border border-white/25'
-                  }`}
+                  onClick={() => onClaimRing(arena.id)}
+                  className="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl font-['Outfit'] text-xs sm:text-sm font-black bg-gradient-to-r from-amber-300 via-yellow-200 to-amber-400 text-[#1e1202] shadow-[0_0_20px_rgba(250,204,21,0.55)] animate-pulse active:scale-95 transition"
                 >
-                  {!levelUnlocked ? (
-                    <Lock className="w-3.5 h-3.5" />
-                  ) : hasRing ? (
-                    <Crown className="w-3.5 h-3.5" />
-                  ) : (
-                    <Play className="w-3.5 h-3.5 fill-current" />
-                  )}
-                  {isStartingMatch
-                    ? 'Starting…'
-                    : !levelUnlocked
-                    ? `Unlock at LV ${minLevel}`
-                    : canAfford
-                    ? 'Play Now'
-                    : `Need ${formatChips(entry - stats.coins)}`}
+                  <Sparkles className="w-4 h-4" />
+                  Claim Ring!
                 </button>
-                {onFindOnlineArena && isUnlocked && (
+              ) : (
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     disabled={isStartingMatch}
-                    onClick={() => onFindOnlineArena({ ...arena, entryFee: entry, prize })}
-                    title="Find live WebSocket opponent on this exact table"
-                    aria-label={`Find online opponent for ${arena.name}`}
-                    className="px-2.5 py-2 rounded-xl bg-sky-500/85 hover:bg-sky-400 border border-sky-200/60 text-[#041624] font-black text-[10px] flex items-center gap-1 shadow-lg active:scale-95 transition disabled:opacity-55 shrink-0"
+                    onClick={() => onSelectArena({ ...arena, entryFee: entry, prize })}
+                    className={`flex-1 flex items-center justify-center gap-1 py-2 rounded-xl font-['Outfit'] text-xs sm:text-sm font-black shadow-lg active:scale-95 transition disabled:opacity-50 disabled:cursor-not-allowed ${
+                      canAfford
+                        ? 'bg-gradient-to-r from-emerald-400 to-green-300 text-[#03140b]'
+                        : 'bg-white/15 text-white border border-white/25 hover:bg-white/25'
+                    }`}
                   >
-                    <Wifi className="w-3.5 h-3.5" />
-                    Live
+                    {hasRing ? (
+                      <Crown className="w-3.5 h-3.5" />
+                    ) : canAfford ? (
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                    ) : (
+                      <Lock className="w-3.5 h-3.5 opacity-70" />
+                    )}
+                    {isStartingMatch
+                      ? 'Starting…'
+                      : canAfford
+                      ? 'Start Match'
+                      : `Need ${formatChips(entry - stats.coins)}`}
                   </button>
-                )}
-              </div>
+                  {onFindOnlineArena && canAfford && (
+                    <button
+                      type="button"
+                      disabled={isStartingMatch}
+                      onClick={() => onFindOnlineArena({ ...arena, entryFee: entry, prize })}
+                      title="Find live WebSocket opponent on this exact table"
+                      aria-label={`Find online opponent for ${arena.name}`}
+                      className="px-2.5 py-2 rounded-xl bg-sky-500/85 hover:bg-sky-400 border border-sky-200/60 text-[#041624] font-black text-[10px] flex items-center gap-1 shadow-lg active:scale-95 transition disabled:opacity-55 shrink-0"
+                    >
+                      <Wifi className="w-3.5 h-3.5" />
+                      Live
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           );
         })}

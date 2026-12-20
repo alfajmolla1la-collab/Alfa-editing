@@ -7,14 +7,22 @@ import {
   Plus,
   Medal,
   Coins,
-  Banknote,
+  Gem,
   Shield,
   Mail,
 } from 'lucide-react';
 import { GameSettings, LobbyModal, PlayerStats } from '../../types/pool';
-import { AVATAR_OPTIONS, INBOX_MESSAGES, PROFILE_FRAMES, xpRequiredForLevel } from '../../game/tourCatalog';
+import {
+  AVATAR_OPTIONS,
+  INBOX_MESSAGES,
+  PROFILE_FRAMES,
+  SPECIAL_RINGS,
+  TOUR_ARENAS,
+  xpRequiredForLevel,
+} from '../../game/tourCatalog';
 import { computeGlobalCollectionPower } from '../../game/cueCatalog';
 import { formatChips } from '../../services/poolStorage';
+import { TableRingBadge } from './TableRingBadge';
 
 interface LobbyTopBarProps {
   stats: PlayerStats;
@@ -44,6 +52,11 @@ export const LobbyTopBar: React.FC<LobbyTopBarProps> = ({
   const unreadInbox = INBOX_MESSAGES.filter(
     (m) => !(stats.claimedInboxIds || []).includes(m.id)
   ).length;
+  const equippedRing = stats.equippedRingId
+    ? TOUR_ARENAS.find((a) => a.id === stats.equippedRingId) ??
+      SPECIAL_RINGS.find((r) => r.id === stats.equippedRingId) ??
+      null
+    : null;
 
   return (
     <header className="h-11 sm:h-13 shrink-0 pl-safe pr-safe flex items-center justify-between gap-1.5 bg-gradient-to-b from-[#4c2f6e] via-[#34204f] to-[#1e1233] border-b border-white/15 shadow-lg z-20 overflow-x-auto no-scrollbar">
@@ -108,6 +121,25 @@ export const LobbyTopBar: React.FC<LobbyTopBarProps> = ({
             </div>
             <div className="hidden">{trophyPct}</div>
           </div>
+          {equippedRing && (
+            <TableRingBadge
+              badge={'ringBadge' in equippedRing ? equippedRing.ringBadge : equippedRing.badge}
+              ringColor={equippedRing.ringColor}
+              ringGem={equippedRing.ringGem}
+              rarity={
+                'ringRarity' in equippedRing
+                  ? equippedRing.ringRarity
+                  : 'rarity' in equippedRing
+                  ? equippedRing.rarity
+                  : undefined
+              }
+              size="xs"
+              owned
+              equipped
+              animated={settings.animationsEnabled ?? true}
+              className="ml-0.5"
+            />
+          )}
         </button>
 
         {/* Golden Cues Button (matches screenshot!) */}
@@ -165,13 +197,15 @@ export const LobbyTopBar: React.FC<LobbyTopBarProps> = ({
 
       {/* Right Currency + Settings */}
       <div className="flex items-center gap-1.5 shrink-0">
-        {/* Cash */}
+        {/* Diamonds */}
         <button
           type="button"
           onClick={() => onOpenModal('shop')}
-          className="flex items-center gap-1 h-8 pl-2 pr-1 rounded-lg bg-black/50 border border-emerald-400/35 hover:bg-black/70 active:scale-95 transition"
+          title="Diamonds"
+          aria-label="Diamonds"
+          className="flex items-center gap-1 h-8 pl-2 pr-1 rounded-lg bg-black/50 border border-cyan-400/40 hover:bg-black/70 active:scale-95 transition"
         >
-          <Banknote className="w-3.5 h-3.5 text-emerald-400" />
+          <Gem className="w-3.5 h-3.5 text-cyan-300" />
           <span className="font-mono text-[11px] font-black text-white">{stats.cash}</span>
           <span className="w-4 h-4 rounded bg-emerald-500 text-[#03140b] flex items-center justify-center">
             <Plus className="w-3 h-3 stroke-[3]" />

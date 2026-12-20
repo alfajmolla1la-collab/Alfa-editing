@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, Coins, Banknote, PackageOpen, Palette, Sparkles } from 'lucide-react';
+import { X, Coins, Gem, PackageOpen, Palette, Sparkles } from 'lucide-react';
 import { GameSettings, PlayerStats, TableThemeId } from '../../types/pool';
 import { TABLE_THEMES } from '../../game/poolConstants';
 import { formatChips } from '../../services/poolStorage';
@@ -43,8 +43,8 @@ export const ShopModal: React.FC<ShopModalProps> = ({
             <span className="flex items-center gap-1 px-2 py-1 rounded-lg bg-black/45 text-[11px] font-mono font-bold text-amber-300">
               <Coins className="w-3.5 h-3.5" /> {formatChips(stats.coins)}
             </span>
-            <span className="flex items-center gap-1 px-2 py-1 rounded-lg bg-black/45 text-[11px] font-mono font-bold text-emerald-300">
-              <Banknote className="w-3.5 h-3.5" /> {stats.cash}
+            <span className="flex items-center gap-1 px-2 py-1 rounded-lg bg-black/45 text-[11px] font-mono font-bold text-cyan-300" title="Diamonds">
+              <Gem className="w-3.5 h-3.5" /> {stats.cash}
             </span>
             <button
               type="button"
@@ -91,7 +91,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                   : 'bg-white/10 text-white/40 cursor-not-allowed'
               }`}
             >
-              8 Cash
+              8 Diamonds
             </button>
           </div>
         </div>
@@ -99,7 +99,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
         {/* Coin Bundles */}
         <div className="mb-3.5">
           <div className="text-[10px] font-bold uppercase tracking-wider text-white/55 mb-1.5">
-            Exchange Cash for Coins
+            Exchange Diamonds for Coins
           </div>
           <div className="grid grid-cols-3 gap-2">
             {COIN_BUNDLES.map((b) => {
@@ -127,7 +127,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                         : 'bg-white/10 text-white/40 cursor-not-allowed'
                     }`}
                   >
-                    {b.cash} Cash
+                    {b.cash} Diamonds
                   </button>
                 </div>
               );

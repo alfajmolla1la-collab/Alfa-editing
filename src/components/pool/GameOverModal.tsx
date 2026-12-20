@@ -1,5 +1,5 @@
 import React from 'react';
-import { Trophy, RotateCcw, Home, Award, Coins, Star, PackageOpen } from 'lucide-react';
+import { Trophy, RotateCcw, Home, Award, Coins, Star, PackageOpen, Sparkles, Check } from 'lucide-react';
 import { GameOverSummary, PlayerStats } from '../../types/pool';
 import { formatChips } from '../../services/poolStorage';
 
@@ -8,6 +8,7 @@ interface GameOverModalProps {
   stats: PlayerStats;
   onPlayAgain: () => void;
   onMainMenu: () => void;
+  onClaimRing?: (ringId: string) => void;
 }
 
 export const GameOverModal: React.FC<GameOverModalProps> = ({
@@ -15,8 +16,11 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   stats,
   onPlayAgain,
   onMainMenu,
+  onClaimRing,
 }) => {
   const p1Won = summary.winner === 0;
+  const claimableRingId = summary.ringClaimableId ?? null;
+  const alreadyClaimed = claimableRingId ? stats.rings.includes(claimableRingId) : false;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3">
@@ -32,12 +36,36 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
         </div>
 
         <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-amber-300">
-          {summary.ringEarnedName ? `NEW RING: ${summary.ringEarnedName}!` : 'Match Complete'}
+          {summary.ringEarnedName
+            ? `RING UNLOCKED: ${summary.ringEarnedName}!`
+            : summary.ringProgressText
+            ? `Tournament Progress: ${summary.ringProgressText}`
+            : 'Match Complete'}
         </div>
         <h2 className="font-['Outfit'] text-2xl font-black mt-0.5">
           {summary.winnerName} Wins!
         </h2>
         <p className="text-xs text-white/65 mt-0.5 mb-3">{summary.reason}</p>
+
+        {/* Claim Ring Celebration Banner */}
+        {claimableRingId && onClaimRing && (
+          <div className="mb-3 rounded-xl border border-yellow-300/70 bg-gradient-to-r from-amber-500/25 via-yellow-400/20 to-amber-500/25 p-2.5">
+            {alreadyClaimed ? (
+              <div className="flex items-center justify-center gap-1.5 text-xs font-black text-emerald-300">
+                <Check className="w-4 h-4" /> Ring Claimed & Equipped!
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onClaimRing(claimableRingId)}
+                className="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl font-['Outfit'] text-sm font-black bg-gradient-to-r from-amber-300 via-yellow-200 to-amber-400 text-[#1e1202] shadow-[0_0_24px_rgba(250,204,21,0.55)] animate-pulse active:scale-95 transition"
+              >
+                <Sparkles className="w-4 h-4" />
+                Claim {summary.ringEarnedName || 'Championship Ring'}!
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Reward Badges */}
         <div className="flex flex-wrap items-center justify-center gap-2 mb-3.5">
@@ -116,3 +144,4 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
     </div>
   );
 };
+

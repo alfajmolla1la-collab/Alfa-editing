@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ChevronLeft,
   Trophy,
@@ -6,16 +6,20 @@ import {
   Check,
   Shield,
   Coins,
-  Banknote,
+  Gem,
   Settings,
   Star,
   Gift,
   Download,
   Upload,
-  CloudOff,
   History,
   Crown,
   Lock,
+  Sparkles,
+  RefreshCw,
+  LogOut,
+  Search,
+  CircleDot,
 } from 'lucide-react';
 import { GameSettings, PlayerStats } from '../../types/pool';
 import {
@@ -29,6 +33,17 @@ import {
 } from '../../game/tourCatalog';
 import { computeGlobalCollectionPower, CUE_CATALOG, getCueById } from '../../game/cueCatalog';
 import { exportProgressJson, formatChips, parseImportedProgress } from '../../services/poolStorage';
+import {
+  AuthProviderId,
+  fetchAuthProviders,
+  fetchAuthStatus,
+  isTrustedOAuthOrigin,
+  logoutAuthSession,
+  ProviderAvailability,
+  recoverAccountByUid,
+  requestOAuthUrl,
+  syncStatsWithServer,
+} from '../../services/accountAuth';
 import { TableRingBadge } from './TableRingBadge';
 
 interface ProfileTrophyScreenProps {
@@ -43,7 +58,9 @@ interface ProfileTrophyScreenProps {
   onSelectFrame?: (frameId: string) => void;
   onClaimMilestone: (trophiesRequired: number) => void;
   onImportProgress?: (stats: PlayerStats, settings?: Partial<GameSettings>) => void;
+  onRestoreMergedStats?: (incoming: Partial<PlayerStats>, sourceLabel: string) => void;
   onEquipRing?: (ringId: string | null) => void;
+  onClaimRing?: (ringId: string) => void;
 }
 
 export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
@@ -58,16 +75,145 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
   onSelectFrame,
   onClaimMilestone,
   onImportProgress,
+  onRestoreMergedStats,
   onEquipRing,
+  onClaimRing,
 }) => {
-  const [tab, setTab] = useState<'profile' | 'trophy_road'>('profile');
+  const [tab, setTab] = useState<'profile' | 'rings' | 'trophy_road'>('profile');
   const [copiedUid, setCopiedUid] = useState(false);
   const [customTab, setCustomTab] = useState<'none' | 'avatar' | 'banner' | 'frame'>('none');
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
+  const [providers, setProviders] = useState<ProviderAvailability | null>(null);
+  const [authBusy, setAuthBusy] = useState<AuthProviderId | 'sync' | 'recover' | 'logout' | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [authSessionActive, setAuthSessionActive] = useState(false);
+  const [recoverUidInput, setRecoverUidInput] = useState('');
+
+  useEffect(() => {
+    let alive = true;
+    fetchAuthProviders().then((p) => {
+      if (alive) setProviders(p);
+    });
+    fetchAuthStatus().then((st) => {
+      if (!alive) return;
+      if (st.authenticated) {
+        setAuthSessionActive(true);
+        if (st.restoredStats && onRestoreMergedStats) {
+          onRestoreMergedStats(st.restoredStats, `${st.provider ?? 'Account'} cloud sync`);
+        }
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, [onRestoreMergedStats]);
+
+  useEffect(() => {
+    const onMessage = async (event: MessageEvent) => {
+      if (!isTrustedOAuthOrigin(event.origin)) return;
+      if (!event.data || typeof event.data !== 'object') return;
+      const msg = event.data as { type?: string; provider?: string; error?: string };
+      if (msg.type === 'OAUTH_AUTH_SUCCESS') {
+        setAuthBusy(null);
+        setAuthSessionActive(true);
+        const st = await fetchAuthStatus();
+        if (st.authenticated && st.restoredStats && onRestoreMergedStats) {
+          onRestoreMergedStats(st.restoredStats, `${msg.provider ?? 'Account'} login`);
+        }
+        setAuthNotice(
+          `Connected with ${msg.provider === 'facebook' ? 'Facebook' : 'Google'}! Permanent ID preserved.`
+        );
+      } else if (msg.type === 'OAUTH_AUTH_ERROR') {
+        setAuthBusy(null);
+        setAuthNotice(msg.error || 'Sign-in could not be completed.');
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [onRestoreMergedStats]);
+
+  const handleOAuthConnect = async (provider: AuthProviderId) => {
+    setAuthNotice(null);
+    setAuthBusy(provider);
+    const res = await requestOAuthUrl(provider, stats.uid);
+    if (!res.url) {
+      setAuthBusy(null);
+      if (res.setupRequired && res.envVars) {
+        setAuthNotice(
+          `${provider === 'google' ? 'Google' : 'Facebook'} sign-in needs server env vars: ${res.envVars.join(' & ')}.`
+        );
+      } else {
+        setAuthNotice(res.error || 'Sign-in unavailable.');
+      }
+      return;
+    }
+    const popup = window.open(
+      res.url,
+      `8bk_oauth_${provider}`,
+      'width=520,height=640,menubar=no,toolbar=no,status=no'
+    );
+    if (!popup) {
+      setAuthBusy(null);
+      setAuthNotice('Popup blocked by browser. Please allow popups and retry.');
+      return;
+    }
+    const timer = window.setInterval(() => {
+      if (popup.closed) {
+        window.clearInterval(timer);
+        setAuthBusy((cur) => (cur === provider ? null : cur));
+      }
+    }, 600);
+  };
+
+  const handleSyncNow = async () => {
+    setAuthBusy('sync');
+    setAuthNotice(null);
+    const res = await syncStatsWithServer(stats);
+    setAuthBusy(null);
+    if (res.ok && res.mergedStats && onRestoreMergedStats) {
+      onRestoreMergedStats(res.mergedStats, 'Server sync');
+      setAuthNotice('Progress synced safely with server (Permanent ID preserved).');
+    } else {
+      setAuthNotice(res.error || 'Could not sync right now.');
+    }
+  };
+
+  const handleRecoverByUid = async () => {
+    const clean = recoverUidInput.trim();
+    if (!clean) {
+      setAuthNotice('Enter your Permanent Player ID to restore progress.');
+      return;
+    }
+    setAuthBusy('recover');
+    setAuthNotice(null);
+    const res = await recoverAccountByUid(clean);
+    setAuthBusy(null);
+    if (res.found && res.stats && onRestoreMergedStats) {
+      onRestoreMergedStats(res.stats, `ID ${clean}`);
+      setAuthNotice(`Restored progress for ${clean}!`);
+      setRecoverUidInput('');
+    } else {
+      setAuthNotice(res.error || `No saved server record found for ${clean}.`);
+    }
+  };
+
+  const handleLogout = async () => {
+    setAuthBusy('logout');
+    await logoutAuthSession();
+    setAuthBusy(null);
+    setAuthSessionActive(false);
+    setAuthNotice('Signed out from cloud session. Local progress stays safe on device.');
+  };
 
   const avatar = AVATAR_OPTIONS.find((a) => a.id === stats.avatarId) ?? AVATAR_OPTIONS[0];
   const banner = PROFILE_BANNERS.find((b) => b.id === stats.bannerId) ?? PROFILE_BANNERS[0];
   const frame = PROFILE_FRAMES.find((f) => f.id === stats.frameId) ?? PROFILE_FRAMES[0];
+  const equippedRing = stats.equippedRingId
+    ? TOUR_ARENAS.find((a) => a.id === stats.equippedRingId) ??
+      SPECIAL_RINGS.find((r) => r.id === stats.equippedRingId) ??
+      null
+    : null;
+  const totalRingCatalog = TOUR_ARENAS.length + SPECIAL_RINGS.length;
   const xpReq = xpRequiredForLevel(stats.level);
   const xpPct = Math.min(100, Math.round((stats.xp / xpReq) * 100));
   const trophyPct = Math.min(100, Math.round((stats.trophies / 1750) * 100));
@@ -139,7 +285,7 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
             <button
               type="button"
               onClick={() => setTab('profile')}
-              className={`px-3 py-1 rounded-lg text-xs font-extrabold transition ${
+              className={`px-2.5 sm:px-3 py-1 rounded-lg text-xs font-extrabold transition ${
                 tab === 'profile'
                   ? 'bg-indigo-500 text-white shadow'
                   : 'text-white/65 hover:text-white'
@@ -149,8 +295,20 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => setTab('rings')}
+              className={`flex items-center gap-1 px-2.5 sm:px-3 py-1 rounded-lg text-xs font-extrabold transition ${
+                tab === 'rings'
+                  ? 'bg-purple-500 text-white shadow'
+                  : 'text-white/65 hover:text-white'
+              }`}
+            >
+              <CircleDot className="w-3.5 h-3.5" />
+              Rings ({stats.rings.length})
+            </button>
+            <button
+              type="button"
               onClick={() => setTab('trophy_road')}
-              className={`flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-extrabold transition ${
+              className={`flex items-center gap-1 px-2.5 sm:px-3 py-1 rounded-lg text-xs font-extrabold transition ${
                 tab === 'trophy_road'
                   ? 'bg-amber-500 text-[#1e1202] shadow'
                   : 'text-white/65 hover:text-white'
@@ -167,8 +325,11 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
             <Coins className="w-3.5 h-3.5 text-amber-400" />
             {formatChips(stats.coins)}
           </div>
-          <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-black/40 border border-emerald-400/35 text-[11px] font-mono font-black text-emerald-200">
-            <Banknote className="w-3.5 h-3.5 text-emerald-400" />
+          <div
+            className="flex items-center gap-1 px-2 py-1 rounded-lg bg-black/40 border border-cyan-400/35 text-[11px] font-mono font-black text-cyan-200"
+            title="Diamonds"
+          >
+            <Gem className="w-3.5 h-3.5 text-cyan-300" />
             {stats.cash}
           </div>
           <button
@@ -215,6 +376,25 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
                   <span className="absolute -bottom-1.5 right-0 px-1.5 py-0.5 rounded bg-sky-500 text-[9px] font-black shadow">
                     Edit
                   </span>
+                  {equippedRing && (
+                    <TableRingBadge
+                      badge={'ringBadge' in equippedRing ? equippedRing.ringBadge : equippedRing.badge}
+                      ringColor={equippedRing.ringColor}
+                      ringGem={equippedRing.ringGem}
+                      rarity={
+                        'ringRarity' in equippedRing
+                          ? equippedRing.ringRarity
+                          : 'rarity' in equippedRing
+                          ? equippedRing.rarity
+                          : undefined
+                      }
+                      size="sm"
+                      owned
+                      equipped
+                      animated={settings.animationsEnabled ?? true}
+                      className="absolute -top-2 -left-3"
+                    />
+                  )}
                 </div>
                 <span className="px-2 py-0.5 rounded-full bg-black/45 border border-white/15 text-[8px] font-bold uppercase tracking-wider text-white/90">
                   {banner.name}
@@ -370,7 +550,7 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
                 <div className="w-full px-2.5 py-1 rounded-lg bg-white/[0.04] text-[10px] font-mono text-white/55 mb-2 truncate">
                   SID: {stats.sid}
                 </div>
-                <div className="text-[9px] text-white/40 mt-auto">8 Ball King v6.0</div>
+                <div className="text-[9px] text-white/40 mt-auto">8 Ball King v8.0</div>
               </div>
             </div>
 
@@ -449,20 +629,126 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
                 </div>
               </div>
 
-              {/* Account Sync Status + Local Device Backup/Restore */}
-              <div className="rounded-xl bg-[#181a33] border border-white/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                <div className="flex items-start gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-slate-800 border border-white/15 flex items-center justify-center shrink-0">
-                    <CloudOff className="w-4 h-4 text-slate-300" />
-                  </div>
+              {/* Account Linking (Google & Facebook OAuth 2.0) + Old Account Recovery + Backup */}
+              <div className="rounded-xl bg-[#181a33] border border-white/15 p-3 flex flex-col gap-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <div className="text-xs font-extrabold">Google Account & Cloud Sync</div>
-                    <div className="text-[10px] text-white/60 leading-snug max-w-[380px]">
-                      Your Permanent Player ID, coins, winnings, match history, and cosmetics are saved safely on this device. Google Sign-In cloud sync requires Firebase setup (declined) — use Backup/Restore to transfer progress.
+                    <div className="text-xs font-extrabold text-white">
+                      Account Login & Old Account Recovery
+                    </div>
+                    <div className="text-[10px] text-white/60">
+                      Link Google or Facebook to keep your Permanent Player ID, coins, rings, and history safe.
                     </div>
                   </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={authBusy !== null}
+                      onClick={handleSyncNow}
+                      className="flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-500/25 hover:bg-indigo-500/40 border border-indigo-400/40 text-[10px] font-black text-indigo-200 active:scale-95 transition disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${authBusy === 'sync' ? 'animate-spin' : ''}`} />
+                      Sync
+                    </button>
+                    {authSessionActive && (
+                      <button
+                        type="button"
+                        disabled={authBusy !== null}
+                        onClick={handleLogout}
+                        className="flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 text-[10px] font-black text-rose-200 active:scale-95 transition disabled:opacity-50"
+                      >
+                        <LogOut className="w-3 h-3" />
+                        Logout
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
+
+                {/* Real OAuth Provider Buttons */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={authBusy !== null}
+                    onClick={() => handleOAuthConnect('google')}
+                    className="flex items-center justify-between px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/20 text-[11px] font-extrabold active:scale-95 transition disabled:opacity-55"
+                  >
+                    <span className="flex items-center gap-2">
+                      <span className="w-5 h-5 rounded-full bg-white text-[#1e1e36] font-black text-[11px] flex items-center justify-center">
+                        G
+                      </span>
+                      {stats.linkedProviders?.google
+                        ? `Google: ${stats.linkedProviders.google.email || 'Linked'}`
+                        : 'Sign in with Google'}
+                    </span>
+                    <span
+                      className={`text-[9px] px-1.5 py-0.5 rounded font-black ${
+                        stats.linkedProviders?.google
+                          ? 'bg-emerald-500/25 text-emerald-300'
+                          : providers?.google.configured
+                          ? 'bg-sky-500/25 text-sky-200'
+                          : 'bg-amber-500/20 text-amber-200'
+                      }`}
+                    >
+                      {stats.linkedProviders?.google
+                        ? 'Linked'
+                        : providers?.google.configured
+                        ? 'Ready'
+                        : 'Setup'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={authBusy !== null}
+                    onClick={() => handleOAuthConnect('facebook')}
+                    className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#1877F2]/25 hover:bg-[#1877F2]/40 border border-[#60A5FA]/40 text-[11px] font-extrabold active:scale-95 transition disabled:opacity-55"
+                  >
+                    <span className="flex items-center gap-2">
+                      <span className="w-5 h-5 rounded-full bg-[#1877F2] text-white font-black text-[11px] flex items-center justify-center">
+                        f
+                      </span>
+                      {stats.linkedProviders?.facebook
+                        ? `Facebook: ${stats.linkedProviders.facebook.name || 'Linked'}`
+                        : 'Continue with Facebook'}
+                    </span>
+                    <span
+                      className={`text-[9px] px-1.5 py-0.5 rounded font-black ${
+                        stats.linkedProviders?.facebook
+                          ? 'bg-emerald-500/25 text-emerald-300'
+                          : providers?.facebook.configured
+                          ? 'bg-sky-500/25 text-sky-200'
+                          : 'bg-amber-500/20 text-amber-200'
+                      }`}
+                    >
+                      {stats.linkedProviders?.facebook
+                        ? 'Linked'
+                        : providers?.facebook.configured
+                        ? 'Ready'
+                        : 'Setup'}
+                    </span>
+                  </button>
+                </div>
+
+                {/* Recover Existing Account by Permanent UID + Device Backup/Restore */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="relative flex-1 min-w-[160px]">
+                    <Search className="w-3 h-3 text-white/40 absolute left-2 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      placeholder="Restore old Player ID (UID)"
+                      value={recoverUidInput}
+                      onChange={(e) => setRecoverUidInput(e.target.value)}
+                      className="w-full rounded-lg bg-black/35 border border-white/15 pl-6 pr-2 py-1.5 text-[10px] font-mono text-white focus:outline-none focus:border-amber-400"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={authBusy !== null}
+                    onClick={handleRecoverByUid}
+                    className="px-2.5 py-1.5 rounded-lg bg-amber-400/25 hover:bg-amber-400/40 border border-amber-300/40 text-[10px] font-black text-amber-200 active:scale-95 transition disabled:opacity-50"
+                  >
+                    Recover
+                  </button>
                   <button
                     type="button"
                     onClick={handleExportBackup}
@@ -479,10 +765,13 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
                     </label>
                   )}
                 </div>
+
+                {(authNotice || backupNotice) && (
+                  <div className="text-[10px] font-bold text-amber-200 px-1">
+                    {authNotice || backupNotice}
+                  </div>
+                )}
               </div>
-              {backupNotice && (
-                <div className="text-[10px] font-bold text-emerald-300 px-1">{backupNotice}</div>
-              )}
 
               {/* Legendary Cue Collection Spotlight */}
               <div className="rounded-xl bg-gradient-to-r from-fuchsia-950/75 to-indigo-950/75 border border-fuchsia-400/35 p-2.5 flex items-center justify-between gap-2">
@@ -634,6 +923,147 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
                   Open Cues
                 </span>
               </button>
+            </div>
+          </div>
+        ) : tab === 'rings' ? (
+          /* Dedicated Tournament & Championship Rings Tab */
+          <div className="max-w-[900px] mx-auto flex flex-col gap-3">
+            <div className="rounded-2xl bg-gradient-to-r from-[#321a52] via-[#1c2345] to-[#3b152a] border border-amber-300/35 p-3.5 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-['Outfit'] text-base sm:text-lg font-black text-amber-200 flex items-center gap-1.5">
+                  <Crown className="w-5 h-5 text-amber-300" />
+                  Legendary Tournament Ring Collection
+                </h2>
+                <p className="text-[11px] text-white/75">
+                  Win 5 or 6 verified matches on any Fixed Ring Table to unlock & claim permanent jeweled rings.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="px-3 py-1 rounded-xl bg-black/45 border border-amber-400/40 font-mono text-xs font-black text-amber-300">
+                  {stats.rings.length} / {totalRingCatalog} Collected
+                </span>
+                {stats.equippedRingId && onEquipRing && (
+                  <button
+                    type="button"
+                    onClick={() => onEquipRing(null)}
+                    className="px-2.5 py-1 rounded-xl bg-white/10 hover:bg-white/20 text-[10px] font-bold"
+                  >
+                    Unequip
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
+              {[
+                ...SPECIAL_RINGS.map((r) => ({
+                  id: r.id,
+                  name: r.name,
+                  badge: r.badge,
+                  ringColor: r.ringColor,
+                  ringGem: r.ringGem,
+                  rarity: r.rarity,
+                  requirement: r.source,
+                  wins: 0,
+                  winsReq: 0,
+                })),
+                ...TOUR_ARENAS.map((a) => ({
+                  id: a.id,
+                  name: a.ringName,
+                  badge: a.ringBadge,
+                  ringColor: a.ringColor,
+                  ringGem: a.ringGem,
+                  rarity: a.ringRarity,
+                  requirement: `${a.ringWinsRequired ?? 5} wins on ${a.name}`,
+                  wins: stats.ringWinsByTour[a.id] ?? 0,
+                  winsReq: a.ringWinsRequired ?? 5,
+                })),
+              ].map((ring) => {
+                const owned = stats.rings.includes(ring.id);
+                const claimable = !owned && (stats.claimableRings ?? []).includes(ring.id);
+                const equipped = stats.equippedRingId === ring.id;
+                const pct =
+                  ring.winsReq > 0 ? Math.min(100, Math.round((ring.wins / ring.winsReq) * 100)) : owned ? 100 : 0;
+
+                return (
+                  <div
+                    key={ring.id}
+                    className={`rounded-2xl border p-3 flex flex-col items-center text-center gap-2 transition ${
+                      claimable
+                        ? 'bg-amber-500/15 border-yellow-300 shadow-[0_0_20px_rgba(250,204,21,0.35)]'
+                        : equipped
+                        ? 'bg-purple-500/20 border-amber-300 shadow-[0_0_16px_rgba(250,204,21,0.28)]'
+                        : owned
+                        ? 'bg-[#272746] border-purple-300/35'
+                        : 'bg-[#1a1b33] border-white/10'
+                    }`}
+                  >
+                    {ring.rarity && (
+                      <span className="text-[8px] font-black uppercase px-2 py-0.5 rounded-full bg-black/45 border border-white/15 text-amber-200">
+                        {ring.rarity}
+                      </span>
+                    )}
+                    <TableRingBadge
+                      badge={ring.badge}
+                      ringColor={ring.ringColor}
+                      ringGem={ring.ringGem}
+                      rarity={ring.rarity}
+                      size="lg"
+                      owned={owned || claimable}
+                      equipped={equipped}
+                      animated={settings.animationsEnabled ?? true}
+                    />
+                    <div className="min-w-0 w-full">
+                      <div className="text-xs font-extrabold truncate">{ring.name}</div>
+                      <div className="text-[9px] text-white/60 mt-0.5">{ring.requirement}</div>
+                      {ring.winsReq > 0 && (
+                        <div className="mt-1.5 w-full">
+                          <div className="flex justify-between text-[9px] font-mono text-amber-200 mb-0.5">
+                            <span>Progress</span>
+                            <span>
+                              {Math.min(ring.wins, ring.winsReq)}/{ring.winsReq}
+                            </span>
+                          </div>
+                          <div className="h-1.5 rounded-full bg-black/55 overflow-hidden">
+                            <div
+                              className="h-full bg-gradient-to-r from-amber-400 to-yellow-200"
+                              style={{ width: `${Math.max(owned || claimable ? 100 : pct, 4)}%` }}
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {claimable && onClaimRing ? (
+                      <button
+                        type="button"
+                        onClick={() => onClaimRing(ring.id)}
+                        className="mt-auto w-full py-1.5 rounded-xl text-[10px] font-black bg-gradient-to-r from-amber-300 via-yellow-200 to-amber-400 text-[#1e1202] flex items-center justify-center gap-1 animate-pulse active:scale-95 transition"
+                      >
+                        <Sparkles className="w-3 h-3" /> Claim Ring
+                      </button>
+                    ) : owned ? (
+                      <button
+                        type="button"
+                        disabled={!onEquipRing}
+                        onClick={() => onEquipRing?.(equipped ? null : ring.id)}
+                        className={`mt-auto w-full py-1.5 rounded-xl text-[10px] font-black flex items-center justify-center gap-1 active:scale-95 transition ${
+                          equipped
+                            ? 'bg-amber-400 text-[#1e1202]'
+                            : 'bg-purple-500/45 hover:bg-purple-500/70 text-white'
+                        }`}
+                      >
+                        {equipped && <Check className="w-3 h-3" />}
+                        {equipped ? 'Equipped' : 'Select & Equip'}
+                      </button>
+                    ) : (
+                      <span className="mt-auto w-full py-1.5 rounded-xl text-[10px] font-black bg-white/5 text-white/40 flex items-center justify-center gap-1">
+                        <Lock className="w-3 h-3" /> Locked
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
         ) : (

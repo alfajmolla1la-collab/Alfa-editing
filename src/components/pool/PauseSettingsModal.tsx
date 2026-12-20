@@ -10,9 +10,17 @@ import {
   Cpu,
   Gauge,
   Zap,
+  Sparkles,
 } from 'lucide-react';
-import { BallSpeedMode, GameSettings, GraphicsQuality, TableThemeId } from '../../types/pool';
+import {
+  BallSpeedMode,
+  CueEffectStyle,
+  GameSettings,
+  GraphicsQuality,
+  TableThemeId,
+} from '../../types/pool';
 import { BALL_SPEED_CONFIGS, TABLE_THEMES } from '../../game/poolConstants';
+import { CUE_EFFECT_META } from '../../game/poolEffects';
 
 interface PauseSettingsModalProps {
   settings: GameSettings;
@@ -30,6 +38,16 @@ const QUALITY_OPTIONS: { id: GraphicsQuality; label: string; hint: string }[] = 
 ];
 
 const SPEED_OPTIONS: BallSpeedMode[] = ['slow', 'normal', 'fast'];
+const EFFECT_OPTIONS: CueEffectStyle[] = [
+  'auto',
+  'fire',
+  'lightning',
+  'golden',
+  'diamond',
+  'neon',
+  'rainbow',
+  'crown',
+];
 
 export const PauseSettingsModal: React.FC<PauseSettingsModalProps> = ({
   settings,
@@ -184,6 +202,66 @@ export const PauseSettingsModal: React.FC<PauseSettingsModalProps> = ({
             <Crosshair className="w-4 h-4" />
             Aim Line {settings.showAimGuide ? 'On' : 'Off'}
           </button>
+        </div>
+
+        {/* Cue Animation & Visual Effects Controls */}
+        <div className="mb-3 rounded-xl bg-white/[0.04] border border-white/10 p-2.5">
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-fuchsia-300 flex items-center gap-1">
+              <Sparkles className="w-3.5 h-3.5" /> Cue Animations & FX
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateSettings({ animationsEnabled: !(settings.animationsEnabled ?? true) })
+              }
+              className={`px-2.5 py-0.5 rounded-lg text-[10px] font-black border transition ${
+                (settings.animationsEnabled ?? true)
+                  ? 'bg-emerald-500/25 border-emerald-400/60 text-emerald-200'
+                  : 'bg-white/5 border-white/15 text-white/55'
+              }`}
+            >
+              {(settings.animationsEnabled ?? true) ? 'Effects ON' : 'Effects OFF'}
+            </button>
+          </div>
+          <div className="flex items-center gap-2 mb-2">
+            <span className="text-[9px] font-bold uppercase text-white/60 w-20 shrink-0">
+              Intensity
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={5}
+              value={settings.effectIntensity ?? 85}
+              disabled={!(settings.animationsEnabled ?? true)}
+              onChange={(e) => onUpdateSettings({ effectIntensity: Number(e.target.value) })}
+              className="flex-1 accent-fuchsia-400 cursor-pointer disabled:opacity-40"
+            />
+            <span className="font-mono text-[10px] font-black text-fuchsia-200 w-9 text-right">
+              {settings.effectIntensity ?? 85}%
+            </span>
+          </div>
+          <div className="grid grid-cols-4 gap-1">
+            {EFFECT_OPTIONS.map((fx) => {
+              const meta = CUE_EFFECT_META[fx];
+              const active = (settings.cueEffectOverride ?? 'auto') === fx;
+              return (
+                <button
+                  key={fx}
+                  type="button"
+                  onClick={() => onUpdateSettings({ cueEffectOverride: fx })}
+                  className={`py-1 px-1 rounded-lg text-[9px] font-extrabold border transition ${
+                    active
+                      ? 'bg-fuchsia-500/30 border-fuchsia-300 text-white'
+                      : 'bg-white/[0.04] border-white/10 text-white/60 hover:bg-white/[0.08]'
+                  }`}
+                >
+                  {meta.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* Table theme & Graphics mode */}

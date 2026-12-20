@@ -15,6 +15,7 @@ interface TableCollectionModalProps {
   onSelectSticker: (stickerId: string) => void;
   onBuySticker: (sticker: TableStickerDef) => void;
   onEquipRing: (ringId: string | null) => void;
+  onClaimRing?: (ringId: string) => void;
   onPlayArena: (arena: TourArena) => void;
 }
 
@@ -28,6 +29,7 @@ export const TableCollectionModal: React.FC<TableCollectionModalProps> = ({
   onSelectSticker,
   onBuySticker,
   onEquipRing,
+  onClaimRing,
   onPlayArena,
 }) => {
   const [tab, setTab] = useState<'tables' | 'rings' | 'stickers'>('rings');
@@ -41,9 +43,12 @@ export const TableCollectionModal: React.FC<TableCollectionModalProps> = ({
       badge: r.badge,
       ringColor: r.ringColor,
       ringGem: r.ringGem,
+      rarity: r.rarity,
       subtitle: r.source,
       wins: 0,
+      winsReq: 0,
       owned: stats.rings.includes(r.id),
+      claimable: !stats.rings.includes(r.id) && (stats.claimableRings ?? []).includes(r.id),
     })),
     ...TOUR_ARENAS.map((a) => ({
       id: a.id,
@@ -51,9 +56,12 @@ export const TableCollectionModal: React.FC<TableCollectionModalProps> = ({
       badge: a.ringBadge,
       ringColor: a.ringColor,
       ringGem: a.ringGem,
-      subtitle: `${a.name} · Win to earn`,
+      rarity: a.ringRarity,
+      subtitle: `${a.name}`,
       wins: stats.ringWinsByTour[a.id] ?? 0,
+      winsReq: a.ringWinsRequired ?? 5,
       owned: stats.rings.includes(a.id),
+      claimable: !stats.rings.includes(a.id) && (stats.claimableRings ?? []).includes(a.id),
     })),
   ];
 
@@ -85,7 +93,7 @@ export const TableCollectionModal: React.FC<TableCollectionModalProps> = ({
               }`}
             >
               <Layers className="w-3.5 h-3.5" />
-              Tables (1M–200M)
+              Tables (1M–1B)
             </button>
             <button
               type="button"
@@ -156,20 +164,29 @@ export const TableCollectionModal: React.FC<TableCollectionModalProps> = ({
                         badge={ring.badge}
                         ringColor={ring.ringColor}
                         ringGem={ring.ringGem}
+                        rarity={ring.rarity}
                         size="lg"
-                        owned={ring.owned}
+                        owned={ring.owned || ring.claimable}
                         equipped={equipped}
                       />
                       <div>
                         <div className="text-xs font-extrabold leading-tight">{ring.name}</div>
                         <div className="text-[9px] text-white/55 mt-0.5">{ring.subtitle}</div>
-                        {ring.wins > 0 && (
+                        {ring.winsReq > 0 && (
                           <div className="text-[9px] font-mono text-amber-300 mt-0.5">
-                            {ring.wins} Table Win{ring.wins === 1 ? '' : 's'}
+                            {Math.min(ring.wins, ring.winsReq)}/{ring.winsReq} Wins
                           </div>
                         )}
                       </div>
-                      {ring.owned ? (
+                      {ring.claimable && onClaimRing ? (
+                        <button
+                          type="button"
+                          onClick={() => onClaimRing(ring.id)}
+                          className="mt-auto w-full py-1.5 rounded-lg text-[10px] font-black bg-gradient-to-r from-amber-300 to-yellow-200 text-[#1e1202] animate-pulse active:scale-95 transition"
+                        >
+                          Claim Ring
+                        </button>
+                      ) : ring.owned ? (
                         <button
                           type="button"
                           onClick={() => onEquipRing(ring.id)}
@@ -277,8 +294,8 @@ export const TableCollectionModal: React.FC<TableCollectionModalProps> = ({
 
           {tab === 'tables' && (
             <div className="flex flex-col gap-3">
-              {/* Cloth Theme Selector — all 4 themes including Royal Purple */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {/* Cloth Theme Selector — all 6 ornate themes */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {(Object.keys(TABLE_THEMES) as TableThemeId[]).map((tid) => {
                   const t = TABLE_THEMES[tid];
                   const active = settings.tableTheme === tid;

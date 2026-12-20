@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { X, Search, Check, ArrowUpCircle, Coins, Banknote, Shield } from 'lucide-react';
+import { X, Search, Check, ArrowUpCircle, Coins, Banknote, Shield, Sparkles } from 'lucide-react';
 import { CueDesign, CueTier, PlayerStats } from '../../types/pool';
 import {
   CUE_CATALOG,
@@ -8,6 +8,7 @@ import {
   getCueUpgradeCost,
   getEffectiveCueStats,
 } from '../../game/cueCatalog';
+import { CUE_EFFECT_META, resolveEffectiveCueEffect } from '../../game/poolEffects';
 import { formatChips } from '../../services/poolStorage';
 
 interface CueCollectionModalProps {
@@ -112,6 +113,7 @@ export const CueCollectionModal: React.FC<CueCollectionModalProps> = ({
   const [filter, setFilter] = useState<'all' | 'owned' | CueTier>('all');
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string>(initialCueId || stats.equippedCueId);
+  const [equipFlashId, setEquipFlashId] = useState<string | null>(null);
 
   const gcp = computeGlobalCollectionPower(stats.cueLevels);
   const ownedCount = Object.keys(stats.cueLevels).length;
@@ -137,6 +139,8 @@ export const CueCollectionModal: React.FC<CueCollectionModalProps> = ({
   const effStats = getEffectiveCueStats(selectedCue, selectedLevel);
   const upgradeCost = getCueUpgradeCost(selectedCue, selectedLevel);
   const tierMeta = CUE_TIER_META[selectedCue.tier];
+  const cueEffect = resolveEffectiveCueEffect(selectedCue, 'auto');
+  const effectMeta = cueEffect === 'none' ? null : CUE_EFFECT_META[cueEffect];
   const canBuy =
     selectedCue.priceCash > 0
       ? stats.cash >= selectedCue.priceCash
@@ -260,16 +264,29 @@ export const CueCollectionModal: React.FC<CueCollectionModalProps> = ({
           {/* Right Selected Cue Showcase & Upgrade Actions */}
           <div className="border-t md:border-t-0 md:border-l border-white/10 bg-black/30 p-3.5 flex flex-col justify-between gap-2.5 overflow-y-auto">
             <div>
-              <div className="flex items-center justify-between mb-1">
-                <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase ${tierMeta.badgeBg} ${tierMeta.badgeText} border ${tierMeta.border}`}>
-                  {tierMeta.label} Tier
-                </span>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <div className="flex items-center gap-1.5">
+                  <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase ${tierMeta.badgeBg} ${tierMeta.badgeText} border ${tierMeta.border}`}>
+                    {tierMeta.label} Tier
+                  </span>
+                  {effectMeta && (
+                    <span className={`flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${effectMeta.badgeBg} ${effectMeta.badgeText}`}>
+                      <Sparkles className="w-2.5 h-2.5" /> {effectMeta.label} FX
+                    </span>
+                  )}
+                </div>
                 <span className="text-[10px] font-mono text-white/55">
                   Cue #{selectedCue.index} / 108
                 </span>
               </div>
               <h3 className="font-['Outfit'] text-lg font-black">{selectedCue.name}</h3>
-              <div className="my-3 px-3 py-4 rounded-xl bg-gradient-to-br from-[#0e3f25] to-[#061e12] border border-emerald-400/25">
+              <div
+                className={`my-3 px-3 py-4 rounded-xl bg-gradient-to-br from-[#0e3f25] to-[#061e12] border transition-all duration-300 ${
+                  equipFlashId === selectedCue.id
+                    ? 'border-yellow-300 shadow-[0_0_26px_rgba(250,204,21,0.75)] scale-[1.03]'
+                    : 'border-emerald-400/25'
+                }`}
+              >
                 <CueStickPreview cue={selectedCue} />
               </div>
 
@@ -297,7 +314,11 @@ export const CueCollectionModal: React.FC<CueCollectionModalProps> = ({
                   <button
                     type="button"
                     disabled={isEquipped}
-                    onClick={() => onEquipCue(selectedCue.id)}
+                    onClick={() => {
+                      setEquipFlashId(selectedCue.id);
+                      onEquipCue(selectedCue.id);
+                      setTimeout(() => setEquipFlashId(null), 650);
+                    }}
                     className={`w-full py-2.5 rounded-xl font-black text-xs transition ${
                       isEquipped
                         ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 cursor-default'

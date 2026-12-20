@@ -14,6 +14,7 @@ import {
   AimPrediction,
   BallState,
   CueDesign,
+  CueEffectStyle,
   GraphicsQuality,
   Quaternion,
   SpinOffset,
@@ -21,6 +22,7 @@ import {
 } from '../types/pool';
 
 import { drawStickerDecal } from './stickerCatalog';
+import { PoolEffectsEngine, resolveEffectiveCueEffect } from './poolEffects';
 
 export interface RenderOptions {
   balls: BallState[];
@@ -41,6 +43,10 @@ export interface RenderOptions {
   stickerId?: string;
   equippedRingColor?: string | null;
   timeSec?: number;
+  effects?: PoolEffectsEngine;
+  animationsEnabled?: boolean;
+  effectIntensity?: number;
+  cueEffectOverride?: CueEffectStyle;
 }
 
 const LOGICAL_TOTAL_W = TABLE_W + RAIL_THICKNESS * 2;
@@ -236,6 +242,180 @@ export class PoolTableRenderer {
       }
     }
 
+    // Ornate Emerald Tribal Carved Wood Bands (amber/red/white medallion rings & chevron side panels)
+    if (themeId === 'emerald') {
+      const topY = R * 0.43;
+      const botY = LOGICAL_TOTAL_H - R * 0.43;
+      const leftX = R * 0.43;
+      const rightX = LOGICAL_TOTAL_W - R * 0.43;
+
+      const drawTribalMedallion = (mx: number, my: number) => {
+        ctx.save();
+        ctx.translate(mx, my);
+        ctx.fillStyle = '#3B1D0A';
+        ctx.beginPath();
+        ctx.arc(0, 0, 12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#F5DEB3';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.arc(0, 0, 9.5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#B91C1C';
+        ctx.beginPath();
+        ctx.arc(0, 0, 6.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#FDE68A';
+        this.drawDiamond(ctx, 0, 0, 3.4);
+        ctx.restore();
+      };
+
+      const drawTribalStrip = (sx: number, sy: number, horizontal: boolean) => {
+        ctx.save();
+        ctx.translate(sx, sy);
+        if (!horizontal) ctx.rotate(Math.PI / 2);
+        ctx.fillStyle = '#2B1306';
+        ctx.fillRect(-38, -8, 76, 16);
+        for (let k = -2; k <= 2; k++) {
+          ctx.fillStyle = k % 2 === 0 ? '#D97706' : '#DC2626';
+          this.drawDiamond(ctx, k * 14, 0, 6.2);
+          ctx.fillStyle = '#FEF3C7';
+          this.drawDiamond(ctx, k * 14, 0, 2.5);
+        }
+        ctx.restore();
+      };
+
+      for (const mx of [135, 275, 415, 669, 809, 949]) {
+        drawTribalMedallion(mx, topY);
+        drawTribalMedallion(mx, botY);
+      }
+      for (const sy of [165, 292, 419]) {
+        drawTribalStrip(leftX, sy, false);
+        drawTribalStrip(rightX, sy, false);
+      }
+    }
+
+    // Ornate Crimson Silver Filigree Scroll Brackets & Ruby-Gold Rail Inlays
+    if (themeId === 'crimson_filigree') {
+      const topY = R * 0.43;
+      const botY = LOGICAL_TOTAL_H - R * 0.43;
+      const leftX = R * 0.43;
+      const rightX = LOGICAL_TOTAL_W - R * 0.43;
+
+      const drawSilverFiligreeCorner = (cx: number, cy: number, flipX: number, flipY: number) => {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(flipX, flipY);
+        ctx.strokeStyle = '#E2E8F0';
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.arc(20, 20, 14, Math.PI * 0.85, Math.PI * 1.9);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(4, 34);
+        ctx.quadraticCurveTo(22, 48, 54, 14);
+        ctx.stroke();
+        ctx.fillStyle = '#991B1B';
+        this.drawDiamond(ctx, 18, 18, 5.2);
+        ctx.fillStyle = '#F8FAFC';
+        this.drawDiamond(ctx, 18, 18, 2.2);
+        ctx.restore();
+      };
+
+      drawSilverFiligreeCorner(4, 4, 1, 1);
+      drawSilverFiligreeCorner(LOGICAL_TOTAL_W - 4, 4, -1, 1);
+      drawSilverFiligreeCorner(4, LOGICAL_TOTAL_H - 4, 1, -1);
+      drawSilverFiligreeCorner(LOGICAL_TOTAL_W - 4, LOGICAL_TOTAL_H - 4, -1, -1);
+
+      const drawRubyInlay = (rx: number, ry: number) => {
+        ctx.save();
+        ctx.translate(rx, ry);
+        ctx.fillStyle = '#CBD5E1';
+        this.drawDiamond(ctx, 0, 0, 8.6);
+        ctx.fillStyle = '#D97706';
+        this.drawDiamond(ctx, 0, 0, 6.8);
+        ctx.fillStyle = '#DC2626';
+        this.drawDiamond(ctx, 0, 0, 4.9);
+        ctx.fillStyle = '#FEE2E2';
+        this.drawDiamond(ctx, -1.2, -1.2, 1.8);
+        ctx.restore();
+      };
+
+      for (const rx of [165, 295, 425, 659, 789, 919]) {
+        drawRubyInlay(rx, topY);
+        drawRubyInlay(rx, botY);
+      }
+      for (const ry of [175, 292, 409]) {
+        drawRubyInlay(leftX, ry);
+        drawRubyInlay(rightX, ry);
+      }
+    }
+
+    // Ornate Arctic Maple Blue-White Striped Chrome Rails & Red Maple Accents
+    if (themeId === 'arctic_maple') {
+      const topY = R * 0.43;
+      const botY = LOGICAL_TOTAL_H - R * 0.43;
+      const leftX = R * 0.43;
+      const rightX = LOGICAL_TOTAL_W - R * 0.43;
+
+      // Crisp ice-blue & silver racing stripes along rails
+      ctx.save();
+      ctx.fillStyle = '#E0F2FE';
+      ctx.fillRect(62, topY - 4, LOGICAL_TOTAL_W - 124, 8);
+      ctx.fillRect(62, botY - 4, LOGICAL_TOTAL_W - 124, 8);
+      ctx.fillStyle = '#2563EB';
+      ctx.fillRect(62, topY - 1.5, LOGICAL_TOTAL_W - 124, 3);
+      ctx.fillRect(62, botY - 1.5, LOGICAL_TOTAL_W - 124, 3);
+
+      ctx.fillStyle = '#E0F2FE';
+      ctx.fillRect(leftX - 4, 62, 8, LOGICAL_TOTAL_H - 124);
+      ctx.fillRect(rightX - 4, 62, 8, LOGICAL_TOTAL_H - 124);
+      ctx.fillStyle = '#2563EB';
+      ctx.fillRect(leftX - 1.5, 62, 3, LOGICAL_TOTAL_H - 124);
+      ctx.fillRect(rightX - 1.5, 62, 3, LOGICAL_TOTAL_H - 124);
+      ctx.restore();
+
+      const drawMapleEmblem = (ex: number, ey: number) => {
+        ctx.save();
+        ctx.translate(ex, ey);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.arc(0, 0, 9.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#1D4ED8';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        // Stylized red maple-leaf crest
+        ctx.fillStyle = '#DC2626';
+        ctx.beginPath();
+        ctx.moveTo(0, -6.5);
+        ctx.lineTo(2, -2);
+        ctx.lineTo(6.2, -3);
+        ctx.lineTo(3.2, 1);
+        ctx.lineTo(4.5, 4);
+        ctx.lineTo(0.8, 3);
+        ctx.lineTo(0.8, 6.2);
+        ctx.lineTo(-0.8, 6.2);
+        ctx.lineTo(-0.8, 3);
+        ctx.lineTo(-4.5, 4);
+        ctx.lineTo(-3.2, 1);
+        ctx.lineTo(-6.2, -3);
+        ctx.lineTo(-2, -2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      };
+
+      for (const ex of [200, 385, 699, 884]) {
+        drawMapleEmblem(ex, topY);
+        drawMapleEmblem(ex, botY);
+      }
+      drawMapleEmblem(leftX, LOGICAL_TOTAL_H * 0.5);
+      drawMapleEmblem(rightX, LOGICAL_TOTAL_H * 0.5);
+    }
+
     // Felt playing bed + rubber cushion bevel
     ctx.save();
     ctx.translate(R, R);
@@ -400,8 +580,13 @@ export class PoolTableRenderer {
 
     ctx.restore();
 
-    // Aligned pearl diamond aiming sights along wooden rails (skip on royal_purple since chains/jewels are there)
-    if (themeId !== 'royal_purple') {
+    // Aligned pearl diamond aiming sights along wooden rails (skip on ornate pre-decorated themes)
+    if (
+      themeId !== 'royal_purple' &&
+      themeId !== 'emerald' &&
+      themeId !== 'crimson_filigree' &&
+      themeId !== 'arctic_maple'
+    ) {
       ctx.fillStyle = '#F5EFE0';
       const sightOffsetsX = [1, 2, 3, 5, 6, 7];
       for (const idx of sightOffsetsX) {
@@ -573,10 +758,24 @@ export class PoolTableRenderer {
       }
     }
 
+    const animationsEnabled = opts.animationsEnabled ?? true;
+    const intensity01 = Math.max(0, Math.min(1, (opts.effectIntensity ?? 85) / 100));
+    const cueEffect = resolveEffectiveCueEffect(opts.cueDesign, opts.cueEffectOverride ?? 'auto');
+
+    // 3c. Moving ball trails & expanding impact shockwaves under balls
+    if (opts.effects) {
+      opts.effects.drawUnderBalls(ctx, opts.quality, intensity01, animationsEnabled);
+    }
+
     // 4. Draw 3D-Shaded Rotating Pool Balls (1–15 + Cue Ball)
     for (const b of opts.balls) {
       if (b.pocketed || !Number.isFinite(b.x) || !Number.isFinite(b.y) || !BALL_STYLES[b.id]) continue;
       this.drawBall3D(ctx, b, opts.quality, opts.spin, opts.showCue);
+    }
+
+    // 4b. Sparks, lightning arcs, impact flash & confetti bursts over balls
+    if (opts.effects) {
+      opts.effects.drawOverBalls(ctx, opts.quality, intensity01, animationsEnabled);
     }
 
     // 5. Ball-in-hand drag ring highlight
@@ -591,17 +790,23 @@ export class PoolTableRenderer {
       ctx.restore();
     }
 
-    // 6. Draw Cue Stick with realistic taper, custom cue design, animated Legendary aura & power pullback
-    if (opts.showCue && cue && !cue.pocketed && !cue.sinking) {
+    // 6. Draw Cue Stick with realistic taper, strike follow-through animation & elemental aura
+    const strikeState = opts.effects?.getCueStrikeOffset(opts.power01);
+    const showStrikeCue = Boolean(animationsEnabled && strikeState?.active && opts.effects);
+    if ((opts.showCue || showStrikeCue) && cue && !cue.pocketed && !cue.sinking) {
       this.drawCueStick(
         ctx,
-        cue,
-        opts.aimAngle,
+        showStrikeCue ? { ...cue, x: opts.effects!.cueStrikeX, y: opts.effects!.cueStrikeY } : cue,
+        showStrikeCue ? opts.effects!.cueStrikeAngle : opts.aimAngle,
         opts.power01,
         opts.quality,
         opts.aiAnimating,
         opts.cueDesign,
-        opts.timeSec ?? 0
+        opts.timeSec ?? 0,
+        showStrikeCue ? strikeState!.pullback : undefined,
+        opts.effects,
+        animationsEnabled ? cueEffect : 'none',
+        intensity01
       );
     }
 
@@ -789,9 +994,13 @@ export class PoolTableRenderer {
     quality: GraphicsQuality,
     aiAnimating: boolean,
     cueDesign?: CueDesign,
-    timeSec = 0
+    timeSec = 0,
+    pullbackOverride?: number,
+    effects?: PoolEffectsEngine,
+    cueEffect: ReturnType<typeof resolveEffectiveCueEffect> = 'none',
+    intensity01 = 0.85
   ) {
-    const pullback = 24 + power01 * 135;
+    const pullback = pullbackOverride ?? 24 + power01 * 135;
     const stickLen = 368;
 
     const tipColor = aiAnimating ? '#F87171' : cueDesign?.tipColor ?? '#38BDF8';
@@ -901,6 +1110,11 @@ export class PoolTableRenderer {
         ctx.arc(pullback + 2, 0, flareR, 0, Math.PI * 2);
         ctx.fill();
       }
+    }
+
+    // Elemental orbiting sparkles & aura along cue stick (Fire / Lightning / Golden / Diamond / Neon / Rainbow / Crown)
+    if (effects && !aiAnimating && cueEffect !== 'none') {
+      effects.drawCueAura(ctx, pullback, stickLen, timeSec, cueEffect, intensity01, quality);
     }
 
     ctx.restore();

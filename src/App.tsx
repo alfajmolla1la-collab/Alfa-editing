@@ -42,6 +42,7 @@ import {
 } from './game/poolRules';
 import { AiShotPlan, planAiShot } from './game/poolAi';
 import { PoolTableRenderer } from './game/poolRenderer';
+import { PoolEffectsEngine, resolveEffectiveCueEffect } from './game/poolEffects';
 import { poolAudio } from './game/poolAudio';
 import {
   CUE_CATALOG,
@@ -67,10 +68,12 @@ import {
   formatChips,
   loadPoolSettings,
   loadPoolStats,
+  mergePlayerStatsSafely,
   recordPendingEscrow,
   savePoolSettings,
   savePoolStats,
 } from './services/poolStorage';
+import { fetchAuthStatus } from './services/accountAuth';
 import {
   LocalOfflineTransport,
   OnlineMatchStartPayload,
@@ -348,6 +351,7 @@ export function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const canvasWrapRef = useRef<HTMLDivElement>(null);
   const rendererRef = useRef<PoolTableRenderer | null>(null);
+  const effectsRef = useRef<PoolEffectsEngine>(new PoolEffectsEngine());
   const transportRef = useRef<LocalOfflineTransport>(new LocalOfflineTransport());
   const wsTransportRef = useRef<WebSocketMatchTransport | null>(null);
   const isStartingMatchRef = useRef<boolean>(false);
@@ -428,6 +432,62 @@ export function App() {
     },
     [commitStats]
   );
+
+  const handleRestoreMergedStats = useCallback(
+    (incoming: Partial<PlayerStats>, sourceLabel: string) => {
+      commitStats((prev) => mergePlayerStatsSafely(prev, incoming));
+      showToast(`Progress synced safely (${sourceLabel}).`);
+    },
+    [commitStats, showToast]
+  );
+
+  const handleClaimRing = useCallback(
+    (ringId: string) => {
+      const tour = TOUR_ARENAS.find((a) => a.id === ringId);
+      const special = SPECIAL_RINGS.find((r) => r.id === ringId);
+      const ringName = tour?.ringName ?? special?.name ?? 'Championship Ring';
+
+      let claimedNow = false;
+      commitStats((prev) => {
+        if (prev.rings.includes(ringId)) return prev; // strict duplicate-claim guard
+        if (!(prev.claimableRings ?? []).includes(ringId)) return prev;
+        claimedNow = true;
+        return addXpAndLevelUp(
+          {
+            ...prev,
+            rings: [...prev.rings, ringId],
+            claimableRings: (prev.claimableRings ?? []).filter((id) => id !== ringId),
+            equippedRingId: ringId,
+            coins: prev.coins + 25000,
+            cash: prev.cash + 5,
+          },
+          250
+        );
+      });
+      if (claimedNow) {
+        poolAudio.playWinFanfare();
+        effectsRef.current.triggerVictoryCrown(
+          settingsRef.current.graphicsQuality,
+          Math.max(0, Math.min(1, (settingsRef.current.effectIntensity ?? 85) / 100)),
+          settingsRef.current.animationsEnabled ?? true
+        );
+        showToast(`Claimed ${ringName}! +25K Coins & +5 Diamonds!`);
+      }
+    },
+    [commitStats, showToast]
+  );
+
+  // Restore authenticated cloud session safely on startup without overwriting richer local progress
+  useEffect(() => {
+    let alive = true;
+    fetchAuthStatus().then((st) => {
+      if (!alive || !st.authenticated || !st.restoredStats) return;
+      commitStats((prev) => mergePlayerStatsSafely(prev, st.restoredStats!));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [commitStats]);
 
   // Sync refs
   useEffect(() => {
@@ -677,6 +737,7 @@ export function App() {
         setActiveModal('none');
         setSettingsOpenFromLobby(false);
         setMatchStartState(null);
+        effectsRef.current.reset();
         resetAiState();
         setScreen('PLAYING');
 
@@ -999,6 +1060,23 @@ export function App() {
       }
 
       poolAudio.playCueStrike(power01);
+      const cueBall = snap.balls.find((b) => b.id === 0);
+      if (cueBall) {
+        const effStyle = resolveEffectiveCueEffect(
+          isLocalHuman ? equippedCue : null,
+          isLocalHuman ? cfg.cueEffectOverride ?? 'auto' : 'auto'
+        );
+        effectsRef.current.triggerShot(
+          cueBall.x,
+          cueBall.y,
+          angle,
+          power01,
+          effStyle,
+          cfg.graphicsQuality,
+          Math.max(0, Math.min(1, (cfg.effectIntensity ?? 85) / 100)),
+          cfg.animationsEnabled ?? true
+        );
+      }
       if (!opts?.isRemote) {
         const netEvt = {
           roomId: onlineRoomIdRef.current || snap.tourId || 'local-match',
@@ -1068,6 +1146,8 @@ export function App() {
       let trophiesDelta = 0;
       let xpEarned = isPractice ? 60 : isHumanWin ? 140 : 45;
       let ringEarnedName: string | null = null;
+      let ringClaimableId: string | null = null;
+      let ringProgressText: string | null = null;
       let chestEarned = false;
 
       const resolvedMatchId = prev.matchId;
@@ -1097,17 +1177,26 @@ export function App() {
           let nextTrophies = Math.max(0, s.trophies + trophiesDelta);
           let nextTourTrophies = { ...s.tourTrophies };
           let nextRings = [...s.rings];
+          let nextClaimableRings = [...(s.claimableRings ?? [])];
           let nextRingWins = { ...s.ringWinsByTour };
           let nextChests = s.chests.map((c) => ({ ...c }));
 
           if (tour && !isPractice) {
             const curTourT = Math.max(0, (nextTourTrophies[tour.id] ?? 0) + trophiesDelta);
             nextTourTrophies[tour.id] = curTourT;
+            const winsReq = tour.ringWinsRequired ?? 5;
             if (isHumanWin) {
-              nextRingWins[tour.id] = (nextRingWins[tour.id] ?? 0) + 1;
-              if (!nextRings.includes(tour.id)) {
-                nextRings.push(tour.id);
-                ringEarnedName = tour.ringName;
+              const updatedWins = (nextRingWins[tour.id] ?? 0) + 1;
+              nextRingWins[tour.id] = updatedWins;
+              if (!nextRings.includes(tour.id) && !nextClaimableRings.includes(tour.id)) {
+                if (updatedWins >= winsReq) {
+                  nextClaimableRings.push(tour.id);
+                  ringEarnedName = tour.ringName;
+                  ringClaimableId = tour.id;
+                  ringProgressText = `${Math.min(updatedWins, winsReq)}/${winsReq} Wins — Ready to Claim!`;
+                } else {
+                  ringProgressText = `${updatedWins}/${winsReq} Wins (${winsReq - updatedWins} left)`;
+                }
               }
             }
           }
@@ -1152,6 +1241,7 @@ export function App() {
             winChips: isHumanWin && !isPractice ? s.winChips + Math.max(0, coinsDelta) : s.winChips,
             tourTrophies: nextTourTrophies,
             rings: nextRings,
+            claimableRings: nextClaimableRings,
             ringWinsByTour: nextRingWins,
             chests: nextChests,
             matchesPlayed: isPractice ? s.matchesPlayed : s.matchesPlayed + 1,
@@ -1170,6 +1260,14 @@ export function App() {
         });
       }
 
+      if (isHumanWin) {
+        effectsRef.current.triggerVictoryCrown(
+          settingsRef.current.graphicsQuality,
+          Math.max(0, Math.min(1, (settingsRef.current.effectIntensity ?? 85) / 100)),
+          settingsRef.current.animationsEnabled ?? true
+        );
+      }
+
       if (!isPractice && !alreadyProcessed) {
         bumpMission('play_matches', 1);
         if (isHumanWin) bumpMission('win_matches', 1);
@@ -1181,6 +1279,8 @@ export function App() {
         trophiesDelta,
         xpEarned,
         ringEarnedName,
+        ringClaimableId,
+        ringProgressText,
         chestEarned,
       };
       snapshotRef.current = resolved;
@@ -1510,10 +1610,43 @@ export function App() {
           () => pocketOrderRef.current++,
           effectiveSpeed
         );
-        if (events.ballCollisions > 0) poolAudio.playBallHit(events.maxBallImpactSpeed);
+        const activeCueForFx = getCueById(statsRef.current.equippedCueId);
+        const fxStyle = resolveEffectiveCueEffect(activeCueForFx, cfg.cueEffectOverride ?? 'auto');
+        const fxIntensity = Math.max(0, Math.min(1, (cfg.effectIntensity ?? 85) / 100));
+        const fxEnabled = cfg.animationsEnabled ?? true;
+
+        if (events.ballCollisions > 0) {
+          poolAudio.playBallHit(events.maxBallImpactSpeed);
+          const cueBall = snap.balls.find((b) => b.id === 0);
+          if (cueBall) {
+            effectsRef.current.triggerCollision(
+              cueBall.x,
+              cueBall.y,
+              events.maxBallImpactSpeed,
+              fxStyle,
+              cfg.graphicsQuality,
+              fxIntensity,
+              fxEnabled
+            );
+          }
+        }
         if (events.railHits > 0) poolAudio.playRailHit(events.maxRailImpactSpeed);
         if (events.pocketedThisStep.length > 0) {
           poolAudio.playPocketDrop();
+          for (const pid of events.pocketedThisStep) {
+            const pb = snap.balls.find((b) => b.id === pid);
+            if (pb) {
+              effectsRef.current.triggerPocket(
+                pb.sinkPocketX || pb.x,
+                pb.sinkPocketY || pb.y,
+                pid === 8,
+                fxStyle,
+                cfg.graphicsQuality,
+                fxIntensity,
+                fxEnabled
+              );
+            }
+          }
           setSnapshot((prev) => ({ ...prev, balls: [...prev.balls] }));
         }
         // Stuck-ball safety guard: prevent any turn from hanging indefinitely on micro-oscillation
@@ -1636,6 +1769,18 @@ export function App() {
               ? cfg.tableTheme
               : 'royal_purple';
 
+            const fxStyleRender = resolveEffectiveCueEffect(cueDesign, cfg.cueEffectOverride ?? 'auto');
+            const fxIntensityRender = Math.max(0, Math.min(1, (cfg.effectIntensity ?? 85) / 100));
+            const fxEnabledRender = cfg.animationsEnabled ?? true;
+            effectsRef.current.step(
+              dt,
+              snap.balls,
+              fxStyleRender,
+              cfg.graphicsQuality,
+              fxIntensityRender,
+              fxEnabledRender
+            );
+
             const transform = renderer.render(ctx, vw, vh, {
               balls: snap.balls,
               themeId: safeTheme,
@@ -1655,6 +1800,10 @@ export function App() {
               stickerId: statsRef.current.selectedStickerId,
               equippedRingColor: eqRingColor,
               timeSec: now / 1000,
+              effects: effectsRef.current,
+              animationsEnabled: fxEnabledRender,
+              effectIntensity: cfg.effectIntensity ?? 85,
+              cueEffectOverride: cfg.cueEffectOverride ?? 'auto',
             });
             renderTransformRef.current = transform;
             ctx.restore();
@@ -1980,17 +2129,18 @@ export function App() {
   };
 
   const toggleTableFelt = () => {
-    const order: TableThemeId[] = ['royal_purple', 'tour_blue', 'emerald'];
+    const order: TableThemeId[] = [
+      'royal_purple',
+      'tour_blue',
+      'emerald',
+      'crimson_filigree',
+      'arctic_maple',
+      'obsidian',
+    ];
     const idx = order.indexOf(settings.tableTheme);
     const next = order[(idx + 1) % order.length];
     updateSettings({ tableTheme: next });
-    showToast(
-      next === 'royal_purple'
-        ? 'Table: Royal Purple'
-        : next === 'tour_blue'
-        ? 'Table: Pro Blue'
-        : 'Table: Classic Green'
-    );
+    showToast(`Table: ${TABLE_THEMES[next].label}`);
   };
 
   return (
@@ -2034,6 +2184,7 @@ export function App() {
           onUpdateSettings={updateSettings}
           onSelectArena={handleSelectArena}
           onFindOnlineArena={handleFindOnlineArena}
+          onClaimRing={handleClaimRing}
           onSetEntryFee={(tourId, fee) => {
             commitStats((prev) => ({
               ...prev,
@@ -2070,16 +2221,19 @@ export function App() {
           }}
           onClaimMilestone={handleClaimMilestone}
           onImportProgress={(importedStats, importedSettings) => {
-            statsRef.current = importedStats;
-            setStats(importedStats);
-            savePoolStats(importedStats);
+            const merged = mergePlayerStatsSafely(statsRef.current, importedStats);
+            statsRef.current = merged;
+            setStats(merged);
+            savePoolStats(merged);
             if (importedSettings) updateSettings(importedSettings);
-            showToast('Progress restored from device backup!');
+            showToast('Progress restored safely from backup!');
           }}
+          onRestoreMergedStats={handleRestoreMergedStats}
           onEquipRing={(ringId) => {
             commitStats((prev) => ({ ...prev, equippedRingId: ringId }));
             showToast(ringId ? 'Table Ring equipped!' : 'Table Ring hidden');
           }}
+          onClaimRing={handleClaimRing}
         />
       )}
 
@@ -2114,27 +2268,23 @@ export function App() {
               <button
                 type="button"
                 onClick={toggleTableFelt}
-                title="Switch Table Felt (Pro Blue / Classic Green)"
+                title="Switch Table Felt Theme"
                 aria-label="Switch table felt color"
                 className="flex items-center justify-center gap-1 px-1.5 h-7 rounded-md bg-black/35 hover:bg-black/55 border border-white/15 text-[9px] font-black text-white/90 active:scale-95 transition"
               >
                 <span
                   className="w-3 h-3 rounded-full border border-white/60 shadow-inner shrink-0"
                   style={{
-                    background:
-                      settings.tableTheme === 'royal_purple'
-                        ? 'linear-gradient(135deg, #8E5CC2 0%, #442068 100%)'
-                        : settings.tableTheme === 'tour_blue'
-                        ? 'linear-gradient(135deg, #2788b5 0%, #165e83 100%)'
-                        : 'linear-gradient(135deg, #1b9158 0%, #0d5a34 100%)',
+                    background: `linear-gradient(135deg, ${
+                      (TABLE_THEMES[settings.tableTheme] ?? TABLE_THEMES.royal_purple).feltCenter
+                    } 0%, ${
+                      (TABLE_THEMES[settings.tableTheme] ?? TABLE_THEMES.royal_purple).feltEdge
+                    } 100%)`,
                   }}
                 />
                 <span className="hidden md:inline">
-                  {settings.tableTheme === 'royal_purple'
-                    ? 'Purple'
-                    : settings.tableTheme === 'tour_blue'
-                    ? 'Blue'
-                    : 'Green'}
+                  {(TABLE_THEMES[settings.tableTheme] ?? TABLE_THEMES.royal_purple).label.split(' ')[1] ||
+                    (TABLE_THEMES[settings.tableTheme] ?? TABLE_THEMES.royal_purple).label}
                 </span>
               </button>
             </div>
@@ -2526,6 +2676,7 @@ export function App() {
           summary={snapshot.gameOver}
           stats={stats}
           onPlayAgain={handleRematch}
+          onClaimRing={handleClaimRing}
           onMainMenu={() => {
             disconnectOnlineRoom();
             resetAiState();
@@ -2625,6 +2776,7 @@ export function App() {
             commitStats((prev) => ({ ...prev, equippedRingId: ringId }));
             showToast(ringId ? 'Table Ring equipped!' : 'Table Ring hidden');
           }}
+          onClaimRing={handleClaimRing}
           onPlayArena={handleSelectArena}
         />
       )}
