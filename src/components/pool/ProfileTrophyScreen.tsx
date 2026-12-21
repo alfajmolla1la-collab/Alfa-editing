@@ -253,7 +253,11 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
     }
 
     setAuthBusy(null);
-    setFirebaseOnline(true);
+    if (!res.error) {
+      setFirebaseOnline(true);
+    } else {
+      void refreshFirebaseConnection(false);
+    }
     setAuthSessionActive(true);
     setIsGuestSession(false);
     if (res.user) {

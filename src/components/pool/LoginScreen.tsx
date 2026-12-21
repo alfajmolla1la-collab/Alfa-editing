@@ -70,7 +70,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     }
 
     setBusy(null);
-    setFirebaseOnline(true);
+    if (!res.error) {
+      setFirebaseOnline(true);
+    } else {
+      void checkHealth();
+    }
     onAuthenticated({
       mergedStats: res.mergedStats,
       displayName: res.displayName,
@@ -146,11 +150,22 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               }`}
             >
               {firebaseChecking
-                ? 'Connecting…'
+                ? 'Verifying…'
                 : firebaseOnline
                 ? 'Firebase Connected'
                 : 'Offline Mode'}
             </span>
+            {!firebaseChecking && firebaseOnline === false && (
+              <button
+                type="button"
+                onClick={() => void checkHealth()}
+                className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/20 text-white/85 active:scale-95 transition"
+                title="Retry Firebase connection"
+              >
+                <RefreshCw className="w-2.5 h-2.5" />
+                Retry
+              </button>
+            )}
             <span className="text-white/60 font-mono">ID: {stats.uid}</span>
           </div>
         </div>

@@ -281,7 +281,7 @@ export function formatFirebaseAuthError(
         return {
           code: code || 'DEVELOPER_ERROR_10',
           setupRequired: true,
-          message: `Google Sign-In configuration mismatch (code 10). Register package com.alfa.editorpro and this APK's SHA-1 & SHA-256 fingerprints in Firebase Console (Project: ${firebaseConfig.projectId}), then rebuild with google-services.json.`,
+          message: `Google Sign-In mismatch (Code 10). Register Android package com.alfa.editorpro with this exact APK's SHA-1 & SHA-256 fingerprints in Firebase Console project "${firebaseConfig.projectId}" (using Web Client ID ${firebaseConfig.oAuthClientId}) and add google-services.json.`,
         };
       }
       if (lower.includes('cancel') || lower.includes('12501')) {
