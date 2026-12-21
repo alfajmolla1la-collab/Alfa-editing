@@ -3,6 +3,7 @@ import {
   User,
   linkWithPopup,
   onAuthStateChanged,
+  signInAnonymously,
   signInWithPopup,
   signOut,
   unlink,
@@ -31,6 +32,8 @@ export type FirebaseProviderId = 'google' | 'facebook';
 export interface FirebaseAuthResult {
   ok: boolean;
   user?: User;
+  isGuest?: boolean;
+  localGuestOnly?: boolean;
   mergedStats?: PlayerStats;
   displayName?: string;
   linkedProviders?: LinkedProviders;
@@ -41,6 +44,29 @@ export interface FirebaseAuthResult {
 }
 
 const PERMANENT_UID_RE = /^8BK-[0-9]{8}$/;
+const GUEST_ENTERED_KEY = '8bk_guest_entered_v1';
+
+export function hasEnteredAsGuestLocally(): boolean {
+  try {
+    return typeof window !== 'undefined' && window.localStorage.getItem(GUEST_ENTERED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setGuestEnteredLocally(entered: boolean): void {
+  try {
+    if (typeof window === 'undefined') return;
+    if (entered) window.localStorage.setItem(GUEST_ENTERED_KEY, '1');
+    else window.localStorage.removeItem(GUEST_ENTERED_KEY);
+  } catch {
+    // ignore storage restrictions
+  }
+}
+
+export function isGuestUser(user: User | null | undefined): boolean {
+  return Boolean(user?.isAnonymous);
+}
 
 function sanitizePermanentUid(raw: string | undefined): string {
   const clean = (raw || '').trim();
@@ -126,31 +152,43 @@ export function extractLinkedProvidersFromUser(
   return out;
 }
 
-export function formatFirebaseAuthError(error: unknown, provider: FirebaseProviderId): {
+export function formatFirebaseAuthError(
+  error: unknown,
+  provider: FirebaseProviderId | 'guest'
+): {
   message: string;
   code?: string;
   setupRequired?: boolean;
 } {
-  const label = provider === 'facebook' ? 'Facebook' : 'Google';
+  const label =
+    provider === 'facebook' ? 'Facebook' : provider === 'guest' ? 'Guest' : 'Google';
   const errObj = error as { code?: string; message?: string };
   const code = typeof errObj?.code === 'string' ? errObj.code : undefined;
 
   switch (code) {
     case 'auth/popup-closed-by-user':
-      return { code, message: `${label} sign-in was cancelled. Tap Retry Login to try again.` };
+      return { code, message: `${label} sign-in was cancelled. Tap Retry to try again.` };
     case 'auth/cancelled-popup-request':
       return { code, message: `Previous ${label} sign-in popup was closed. Please try again.` };
     case 'auth/popup-blocked':
-      return { code, message: 'Sign-in popup was blocked by the browser. Allow popups and tap Retry Login.' };
+      return { code, message: 'Sign-in popup was blocked by the browser. Allow popups and tap Retry.' };
+    case 'auth/operation-not-supported-in-this-environment':
+      return {
+        code,
+        message: `${label} popup sign-in is not supported in this WebView environment. Open in Chrome or continue as Guest while native Firebase SDK is added.`,
+      };
     case 'auth/network-request-failed':
       return { code, message: 'Network error connecting to Firebase. Check your internet connection and retry.' };
     case 'auth/operation-not-allowed':
+    case 'auth/admin-restricted-operation':
       return {
         code,
         setupRequired: true,
         message:
           provider === 'facebook'
             ? `Enable Facebook in Firebase Console → Authentication → Sign-in method (Project: ${firebaseConfig.projectId}), enter your Facebook App ID & App Secret, and register https://${firebaseConfig.authDomain}/__/auth/handler in Meta Developer Console.`
+            : provider === 'guest'
+            ? `Anonymous (Guest) cloud sign-in is not enabled yet in Firebase Console → Authentication → Sign-in method (Project: ${firebaseConfig.projectId}).`
             : `Enable Google in Firebase Console → Authentication → Sign-in method (Project: ${firebaseConfig.projectId}).`,
       };
     case 'auth/unauthorized-domain':
@@ -497,9 +535,11 @@ export async function connectFirebaseProvider(
       };
     }
 
+    setGuestEnteredLocally(false);
     return {
       ok: true,
       user,
+      isGuest: false,
       mergedStats: synced.mergedStats,
       displayName: synced.displayName,
       linkedProviders: synced.linkedProviders,
@@ -512,6 +552,53 @@ export async function connectFirebaseProvider(
       error: formatted.message,
       code: formatted.code,
       setupRequired: formatted.setupRequired,
+    };
+  }
+}
+
+export async function signInAsGuestFirebase(
+  localStats: PlayerStats,
+  displayName: string
+): Promise<FirebaseAuthResult> {
+  const safeGuestName = (displayName || '').trim() || `Guest-${sanitizePermanentUid(localStats.uid).slice(-4)}`;
+  setGuestEnteredLocally(true);
+  try {
+    let user = auth.currentUser;
+    if (!user) {
+      const cred = await signInAnonymously(auth);
+      user = cred.user;
+    }
+    const synced = await syncPlayerToCloud(user, localStats, safeGuestName);
+    return {
+      ok: true,
+      user,
+      isGuest: user.isAnonymous,
+      localGuestOnly: false,
+      mergedStats: synced.mergedStats ?? {
+        ...localStats,
+        uid: sanitizePermanentUid(localStats.uid),
+        linkedProviders: extractLinkedProvidersFromUser(user),
+      },
+      displayName: synced.displayName || safeGuestName,
+      linkedProviders: synced.linkedProviders ?? extractLinkedProvidersFromUser(user),
+      error: synced.ok ? undefined : synced.error,
+    };
+  } catch (error) {
+    // Allow real local Guest play with preserved Permanent UID even if Anonymous Auth
+    // is disabled in Firebase Console or the device is temporarily offline.
+    const formatted = formatFirebaseAuthError(error, 'guest');
+    return {
+      ok: true,
+      isGuest: true,
+      localGuestOnly: true,
+      mergedStats: {
+        ...localStats,
+        uid: sanitizePermanentUid(localStats.uid),
+      },
+      displayName: safeGuestName,
+      code: formatted.code,
+      setupRequired: formatted.setupRequired,
+      error: formatted.message,
     };
   }
 }
@@ -541,6 +628,7 @@ export async function unlinkFirebaseProvider(
 
 export async function signOutFirebase(): Promise<{ ok: boolean; error?: string }> {
   try {
+    setGuestEnteredLocally(false);
     await signOut(auth);
     return { ok: true };
   } catch (error) {

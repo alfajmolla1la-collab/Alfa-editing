@@ -47,7 +47,9 @@ import {
   connectFirebaseProvider,
   extractLinkedProvidersFromUser,
   getFirebaseProjectInfo,
+  isGuestUser,
   loadPlayerFromCloud,
+  signInAsGuestFirebase,
   signOutFirebase,
   subscribeFirebaseAuth,
   syncPlayerToCloud,
@@ -70,6 +72,7 @@ interface ProfileTrophyScreenProps {
   onRestoreMergedStats?: (incoming: Partial<PlayerStats>, sourceLabel: string) => void;
   onEquipRing?: (ringId: string | null) => void;
   onClaimRing?: (ringId: string) => void;
+  onOpenLoginScreen?: () => void;
 }
 
 export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
@@ -87,6 +90,7 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
   onRestoreMergedStats,
   onEquipRing,
   onClaimRing,
+  onOpenLoginScreen,
 }) => {
   const [tab, setTab] = useState<'profile' | 'rings' | 'trophy_road'>('profile');
   const [copiedUid, setCopiedUid] = useState(false);
@@ -95,10 +99,11 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
   const [firebaseChecking, setFirebaseChecking] = useState(true);
   const [firebaseOnline, setFirebaseOnline] = useState<boolean | null>(null);
   const [authBusy, setAuthBusy] = useState<
-    FirebaseProviderId | 'sync' | 'logout' | 'switch' | 'unlink' | 'retry' | null
+    FirebaseProviderId | 'guest' | 'sync' | 'logout' | 'switch' | 'unlink' | 'retry' | null
   >(null);
   const [authNotice, setAuthNotice] = useState<{ tone: 'ok' | 'error' | 'info'; text: string } | null>(null);
   const [authSessionActive, setAuthSessionActive] = useState(false);
+  const [isGuestSession, setIsGuestSession] = useState(false);
   const [activeProvider, setActiveProvider] = useState<FirebaseProviderId | null>(null);
   const [socialPhotoFailed, setSocialPhotoFailed] = useState(false);
   const [lastFailedAuth, setLastFailedAuth] = useState<{
@@ -174,11 +179,13 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
       if (!alive) return;
       if (!user) {
         setAuthSessionActive(false);
+        setIsGuestSession(false);
         setActiveProvider(null);
         return;
       }
       const providerIds = user.providerData.map((p) => p.providerId);
       setAuthSessionActive(true);
+      setIsGuestSession(isGuestUser(user));
       setActiveProvider(getPrimaryProvider(providerIds));
       try {
         const cloud = await loadPlayerFromCloud(user);
@@ -239,6 +246,7 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
 
     setFirebaseOnline(true);
     setAuthSessionActive(true);
+    setIsGuestSession(false);
     if (res.user) {
       setActiveProvider(getPrimaryProvider(res.user.providerData.map((p) => p.providerId)) ?? provider);
     } else {
@@ -316,6 +324,25 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
     }
   };
 
+  const handleGuestConnect = async () => {
+    setAuthBusy('guest');
+    setAuthNotice(null);
+    const res = await signInAsGuestFirebase(statsRef.current, settings.player1Name);
+    setAuthBusy(null);
+    if (res.mergedStats && onRestoreMergedStats) {
+      onRestoreMergedStats(res.mergedStats, 'Guest session');
+    }
+    setAuthSessionActive(Boolean(res.user));
+    setIsGuestSession(true);
+    setActiveProvider(null);
+    setAuthNotice({
+      tone: res.localGuestOnly ? 'info' : 'ok',
+      text: res.localGuestOnly
+        ? `Guest mode active locally (${res.mergedStats?.uid || stats.uid}). ${res.error || 'Link Google or Facebook anytime to sync to the cloud.'}`
+        : 'Signed in as Guest via Firebase Anonymous Auth. Link Google or Facebook anytime without losing progress.',
+    });
+  };
+
   const handleLogout = async () => {
     setAuthBusy('logout');
     const res = await signOutFirebase();
@@ -325,11 +352,15 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
       return;
     }
     setAuthSessionActive(false);
+    setIsGuestSession(false);
     setActiveProvider(null);
     setAuthNotice({
       tone: 'info',
       text: 'Logged out of Firebase session. Your local progress stays safe on this device.',
     });
+    if (onOpenLoginScreen) {
+      onOpenLoginScreen();
+    }
   };
 
   const handleUnlink = async (provider: FirebaseProviderId) => {
@@ -930,45 +961,8 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
                   </div>
                 </div>
 
-                {/* Firebase Authentication Provider Buttons */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    disabled={authBusy !== null}
-                    onClick={() => handleFirebaseConnect('google')}
-                    className="flex items-center justify-between px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/20 text-[11px] font-extrabold active:scale-95 transition disabled:opacity-55"
-                  >
-                    <span className="flex items-center gap-2 min-w-0">
-                      <span className="w-5 h-5 shrink-0 rounded-full bg-white text-[#1e1e36] font-black text-[11px] flex items-center justify-center">
-                        G
-                      </span>
-                      <span className="truncate">
-                        {stats.linkedProviders?.google
-                          ? `Google: ${stats.linkedProviders.google.email || 'Connected'}`
-                          : authBusy === 'google'
-                          ? 'Connecting Google…'
-                          : 'Connect Google'}
-                      </span>
-                    </span>
-                    <span
-                      className={`shrink-0 text-[9px] px-1.5 py-0.5 rounded font-black ${
-                        stats.linkedProviders?.google
-                          ? 'bg-emerald-500/25 text-emerald-300'
-                          : firebaseOnline === false
-                          ? 'bg-rose-500/25 text-rose-200'
-                          : 'bg-sky-500/25 text-sky-200'
-                      }`}
-                    >
-                      {stats.linkedProviders?.google
-                        ? 'Connected'
-                        : firebaseChecking
-                        ? '…'
-                        : firebaseOnline === false
-                        ? 'Offline'
-                        : 'Sign In'}
-                    </span>
-                  </button>
-
+                {/* Three Firebase Authentication Options: Facebook, Google, Guest */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <button
                     type="button"
                     disabled={authBusy !== null}
@@ -981,10 +975,10 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
                       </span>
                       <span className="truncate">
                         {stats.linkedProviders?.facebook
-                          ? `Facebook: ${stats.linkedProviders.facebook.name || 'Connected'}`
+                          ? `Facebook`
                           : authBusy === 'facebook'
-                          ? 'Connecting Facebook…'
-                          : 'Connect Facebook'}
+                          ? 'Connecting…'
+                          : 'Facebook'}
                       </span>
                     </span>
                     <span
@@ -992,17 +986,75 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
                         stats.linkedProviders?.facebook
                           ? 'bg-emerald-500/25 text-emerald-300'
                           : firebaseOnline === false
-                          ? 'bg-rose-500/25 text-rose-200'
+                          ? 'bg-amber-500/25 text-amber-200'
                           : 'bg-sky-500/25 text-sky-200'
                       }`}
                     >
                       {stats.linkedProviders?.facebook
-                        ? 'Connected'
+                        ? 'Linked'
                         : firebaseChecking
                         ? '…'
-                        : firebaseOnline === false
-                        ? 'Offline'
-                        : 'Sign In'}
+                        : 'Login'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={authBusy !== null}
+                    onClick={() => handleFirebaseConnect('google')}
+                    className="flex items-center justify-between px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/20 text-[11px] font-extrabold active:scale-95 transition disabled:opacity-55"
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span className="w-5 h-5 shrink-0 rounded-full bg-white text-[#1e1e36] font-black text-[11px] flex items-center justify-center">
+                        G
+                      </span>
+                      <span className="truncate">
+                        {stats.linkedProviders?.google
+                          ? `Google`
+                          : authBusy === 'google'
+                          ? 'Connecting…'
+                          : 'Google'}
+                      </span>
+                    </span>
+                    <span
+                      className={`shrink-0 text-[9px] px-1.5 py-0.5 rounded font-black ${
+                        stats.linkedProviders?.google
+                          ? 'bg-emerald-500/25 text-emerald-300'
+                          : firebaseOnline === false
+                          ? 'bg-amber-500/25 text-amber-200'
+                          : 'bg-sky-500/25 text-sky-200'
+                      }`}
+                    >
+                      {stats.linkedProviders?.google
+                        ? 'Linked'
+                        : firebaseChecking
+                        ? '…'
+                        : 'Login'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={authBusy !== null}
+                    onClick={handleGuestConnect}
+                    className="flex items-center justify-between px-3 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/40 text-[11px] font-extrabold active:scale-95 transition disabled:opacity-55"
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span className="w-5 h-5 shrink-0 rounded-full bg-emerald-500 text-white font-black text-[10px] flex items-center justify-center">
+                        ★
+                      </span>
+                      <span className="truncate">
+                        {authBusy === 'guest' ? 'Starting…' : 'Guest'}
+                      </span>
+                    </span>
+                    <span
+                      className={`shrink-0 text-[9px] px-1.5 py-0.5 rounded font-black ${
+                        isGuestSession && !activeProvider
+                          ? 'bg-emerald-500/30 text-emerald-200'
+                          : 'bg-white/15 text-white/80'
+                      }`}
+                    >
+                      {isGuestSession && !activeProvider ? 'Active' : 'Play'}
                     </span>
                   </button>
                 </div>

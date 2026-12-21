@@ -1,4 +1,5 @@
 export type AppScreen =
+  | 'LOGIN'
   | 'HOME_LOBBY'
   | 'MATCH_LOBBY'
   | 'PROFILE'

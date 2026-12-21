@@ -74,6 +74,7 @@ import {
   savePoolStats,
 } from './services/poolStorage';
 import {
+  hasEnteredAsGuestLocally,
   loadPlayerFromCloud,
   subscribeFirebaseAuth,
   syncPlayerToCloud,
@@ -88,6 +89,7 @@ import { SpinControlPopover } from './components/pool/SpinControlPopover';
 import { PauseSettingsModal } from './components/pool/PauseSettingsModal';
 import { GameOverModal } from './components/pool/GameOverModal';
 import { HomeLobbyScreen } from './components/pool/HomeLobbyScreen';
+import { LoginScreen } from './components/pool/LoginScreen';
 import { MatchLobbyCarousel } from './components/pool/MatchLobbyCarousel';
 import { ProfileTrophyScreen } from './components/pool/ProfileTrophyScreen';
 import { CueCollectionModal } from './components/pool/CueCollectionModal';
@@ -311,7 +313,9 @@ const SPEED_CYCLE: BallSpeedMode[] = ['slow', 'normal', 'fast'];
 export function App() {
   const [settings, setSettings] = useState<GameSettings>(() => loadPoolSettings());
   const [stats, setStats] = useState<PlayerStats>(() => loadPoolStats());
-  const [screen, setScreen] = useState<AppScreen>('HOME_LOBBY');
+  const [screen, setScreen] = useState<AppScreen>(() =>
+    hasEnteredAsGuestLocally() || Boolean(auth.currentUser) ? 'HOME_LOBBY' : 'LOGIN'
+  );
   const [activeModal, setActiveModal] = useState<LobbyModal>('none');
   const [cueModalFocusId, setCueModalFocusId] = useState<string | null>(null);
   const [settingsOpenFromLobby, setSettingsOpenFromLobby] = useState(false);
@@ -484,13 +488,19 @@ export function App() {
 
   // Restore Firebase Authentication & Cloud Firestore profile safely without overwriting richer local progress
   const firebaseLoadedRef = useRef(false);
+  const initialAuthHandledRef = useRef(false);
   const firebaseSyncTimerRef = useRef<number | null>(null);
   useEffect(() => {
     let alive = true;
     const unsubscribe = subscribeFirebaseAuth(async (user) => {
+      const isInitial = !initialAuthHandledRef.current;
+      initialAuthHandledRef.current = true;
       if (!user) {
         firebaseLoadedRef.current = false;
         return;
+      }
+      if (isInitial && screenRef.current === 'LOGIN') {
+        setScreen('HOME_LOBBY');
       }
       try {
         const cloud = await loadPlayerFromCloud(user);
@@ -2236,6 +2246,31 @@ export function App() {
 
   return (
     <div className="fixed inset-0 overflow-hidden bg-[#06120C] text-white select-none touch-none">
+      {/* LOGIN SCREEN (3 Options: Facebook, Google, Guest) */}
+      {screen === 'LOGIN' && (
+        <LoginScreen
+          stats={stats}
+          settings={settings}
+          canGoBack={hasEnteredAsGuestLocally() || Boolean(auth.currentUser)}
+          onBack={() => setScreen('HOME_LOBBY')}
+          onAuthenticated={({ mergedStats, displayName, notice }) => {
+            if (mergedStats) {
+              commitStats((prev) => mergePlayerStatsSafely(prev, mergedStats));
+            }
+            if (
+              displayName &&
+              (!settingsRef.current.player1Name ||
+                settingsRef.current.player1Name === 'Alfaj' ||
+                settingsRef.current.player1Name === 'Player')
+            ) {
+              updateSettings({ player1Name: displayName.slice(0, 14) });
+            }
+            if (notice) showToast(notice);
+            setScreen('HOME_LOBBY');
+          }}
+        />
+      )}
+
       {/* HOME LOBBY SCREEN (Screenshot 1) */}
       {screen === 'HOME_LOBBY' && (
         <HomeLobbyScreen
@@ -2325,6 +2360,7 @@ export function App() {
             showToast(ringId ? 'Table Ring equipped!' : 'Table Ring hidden');
           }}
           onClaimRing={handleClaimRing}
+          onOpenLoginScreen={() => setScreen('LOGIN')}
         />
       )}
 
