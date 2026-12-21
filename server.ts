@@ -100,6 +100,39 @@ function safeSend(ws: WebSocket | undefined | null, payload: Record<string, unkn
   }
 }
 
+async function safeFetchJson<T>(
+  url: string,
+  init?: RequestInit
+): Promise<{ ok: boolean; status: number; data: T | null; rawError?: string }> {
+  try {
+    const resp = await fetch(url, {
+      ...init,
+      signal: init?.signal ?? AbortSignal.timeout(10000),
+    });
+    const text = await resp.text();
+    let parsed: T | null = null;
+    try {
+      parsed = text ? (JSON.parse(text) as T) : null;
+    } catch {
+      return {
+        ok: false,
+        status: resp.status,
+        data: null,
+        rawError: `Unexpected non-JSON response (HTTP ${resp.status}).`,
+      };
+    }
+    return { ok: resp.ok, status: resp.status, data: parsed };
+  } catch (err) {
+    const message =
+      err instanceof Error && err.name === 'TimeoutError'
+        ? 'Authentication server timed out. Please retry.'
+        : err instanceof Error
+        ? err.message
+        : 'Network error during authentication.';
+    return { ok: false, status: 0, data: null, rawError: message };
+  }
+}
+
 async function startServer() {
   const app = express();
   const server = http.createServer(app);
@@ -146,7 +179,9 @@ async function startServer() {
       });
       return;
     }
-    const linkUid = typeof req.query['linkUid'] === 'string' ? req.query['linkUid'] : undefined;
+    const switchAccount = req.query['switchAccount'] === '1';
+    const linkUid =
+      !switchAccount && typeof req.query['linkUid'] === 'string' ? req.query['linkUid'] : undefined;
     const { state, nonce } = createOAuthState('google', linkUid);
     res.cookie(STATE_COOKIE_NAME, nonce, {
       httpOnly: true,
@@ -170,6 +205,8 @@ async function startServer() {
   app.get(['/auth/google/callback', '/auth/google/callback/'], async (req, res) => {
     const cookies = parseCookieHeader(req.headers.cookie);
     const error = typeof req.query['error'] === 'string' ? req.query['error'] : undefined;
+    const errorDesc =
+      typeof req.query['error_description'] === 'string' ? req.query['error_description'] : undefined;
     const code = typeof req.query['code'] === 'string' ? req.query['code'] : undefined;
     const state = typeof req.query['state'] === 'string' ? req.query['state'] : undefined;
     res.clearCookie(STATE_COOKIE_NAME, {
@@ -181,12 +218,20 @@ async function startServer() {
 
     const verified = consumeOAuthState('google', state, cookies[STATE_COOKIE_NAME]);
     if (error || !code || !verified.ok) {
-      res.status(400).type('html').send(renderOAuthCallbackHtml(false, 'google', error || 'Invalid OAuth state'));
+      const msg =
+        error === 'access_denied'
+          ? 'Google sign-in was cancelled.'
+          : errorDesc || error || 'Security check expired — please retry Google Sign-In.';
+      res.status(400).type('html').send(renderOAuthCallbackHtml(false, 'google', msg));
       return;
     }
 
     try {
-      const tokenResp = await fetch('https://oauth2.googleapis.com/token', {
+      const tokenRes = await safeFetchJson<{
+        access_token?: string;
+        error?: string;
+        error_description?: string;
+      }>('https://oauth2.googleapis.com/token', {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({
@@ -197,23 +242,28 @@ async function startServer() {
           redirect_uri: getRedirectUri('/auth/google/callback'),
         }),
       });
-      const tokenData = (await tokenResp.json()) as { access_token?: string; error?: string };
-      if (!tokenResp.ok || !tokenData.access_token) {
-        throw new Error(tokenData.error || 'Google token exchange failed');
+      if (!tokenRes.ok || !tokenRes.data?.access_token) {
+        throw new Error(
+          tokenRes.data?.error_description ||
+            tokenRes.data?.error ||
+            tokenRes.rawError ||
+            'Google token exchange failed.'
+        );
       }
 
-      const infoResp = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
-        headers: { Authorization: `Bearer ${tokenData.access_token}` },
-        signal: AbortSignal.timeout(10000),
-      });
-      const profile = (await infoResp.json()) as {
+      const infoRes = await safeFetchJson<{
         sub?: string;
         email?: string;
+        email_verified?: boolean;
         name?: string;
         picture?: string;
-      };
-      if (!infoResp.ok || !profile.sub) {
-        throw new Error('Could not read Google profile');
+        error_description?: string;
+      }>('https://openidconnect.googleapis.com/v1/userinfo', {
+        headers: { Authorization: `Bearer ${tokenRes.data.access_token}` },
+      });
+      const profile = infoRes.data;
+      if (!infoRes.ok || !profile?.sub) {
+        throw new Error(profile?.error_description || infoRes.rawError || 'Could not read Google profile.');
       }
       const avatarUrl = sanitizeHttpsUrl(profile.picture);
 
@@ -221,6 +271,7 @@ async function startServer() {
         provider: 'google',
         providerUserId: profile.sub,
         email: profile.email,
+        emailVerified: profile.email_verified === true,
         name: profile.name,
         avatarUrl,
         linkUid: verified.linkUid,
@@ -241,8 +292,9 @@ async function startServer() {
       });
       res.type('html').send(renderOAuthCallbackHtml(true, 'google'));
     } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Google authentication failed. Please retry.';
       console.error('Google OAuth callback error:', err);
-      res.status(500).type('html').send(renderOAuthCallbackHtml(false, 'google', 'Google authentication failed. Please try again.'));
+      res.status(500).type('html').send(renderOAuthCallbackHtml(false, 'google', msg));
     }
   });
 
@@ -308,34 +360,64 @@ async function startServer() {
     }
 
     try {
+      const appId = process.env['FACEBOOK_APP_ID'] || '';
+      const appSecret = process.env['FACEBOOK_APP_SECRET'] || '';
       const tokenParams = new URLSearchParams({
-        client_id: process.env['FACEBOOK_APP_ID'] || '',
-        client_secret: process.env['FACEBOOK_APP_SECRET'] || '',
+        client_id: appId,
+        client_secret: appSecret,
         redirect_uri: getRedirectUri('/auth/facebook/callback'),
         code,
       });
-      const tokenResp = await fetch(
-        `https://graph.facebook.com/v20.0/oauth/access_token?${tokenParams.toString()}`,
-        { signal: AbortSignal.timeout(10000) }
-      );
-      const tokenData = (await tokenResp.json()) as { access_token?: string; error?: { message?: string } };
-      if (!tokenResp.ok || !tokenData.access_token) {
-        throw new Error(tokenData.error?.message || 'Facebook token exchange failed.');
+      const tokenRes = await safeFetchJson<{
+        access_token?: string;
+        error?: { message?: string };
+      }>(`https://graph.facebook.com/v20.0/oauth/access_token?${tokenParams.toString()}`);
+      if (!tokenRes.ok || !tokenRes.data?.access_token) {
+        throw new Error(
+          tokenRes.data?.error?.message || tokenRes.rawError || 'Facebook token exchange failed.'
+        );
       }
 
-      const infoResp = await fetch(
-        `https://graph.facebook.com/me?fields=id,name,email,picture.type(large)&access_token=${encodeURIComponent(tokenData.access_token)}`,
-        { signal: AbortSignal.timeout(10000) }
-      );
-      const profile = (await infoResp.json()) as {
+      const accessToken = tokenRes.data.access_token;
+
+      // Verify the Facebook access token securely on the server with debug_token
+      const debugParams = new URLSearchParams({
+        input_token: accessToken,
+        access_token: `${appId}|${appSecret}`,
+      });
+      const debugRes = await safeFetchJson<{
+        data?: { is_valid?: boolean; app_id?: string; user_id?: string; error?: { message?: string } };
+        error?: { message?: string };
+      }>(`https://graph.facebook.com/v20.0/debug_token?${debugParams.toString()}`);
+      const debugData = debugRes.data?.data;
+      if (
+        !debugRes.ok ||
+        !debugData?.is_valid ||
+        String(debugData.app_id) !== String(appId)
+      ) {
+        throw new Error(
+          debugData?.error?.message ||
+            debugRes.data?.error?.message ||
+            debugRes.rawError ||
+            'Facebook access token verification failed.'
+        );
+      }
+
+      const infoRes = await safeFetchJson<{
         id?: string;
         name?: string;
         email?: string;
         picture?: { data?: { url?: string } };
         error?: { message?: string };
-      };
-      if (!infoResp.ok || !profile.id) {
-        throw new Error(profile.error?.message || 'Could not read Facebook profile.');
+      }>('https://graph.facebook.com/v20.0/me?fields=id,name,email,picture.type(large)', {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      const profile = infoRes.data;
+      if (!infoRes.ok || !profile?.id) {
+        throw new Error(profile?.error?.message || infoRes.rawError || 'Could not read Facebook profile.');
+      }
+      if (debugData.user_id && String(debugData.user_id) !== String(profile.id)) {
+        throw new Error('Facebook token identity mismatch.');
       }
       const avatarUrl = sanitizeHttpsUrl(profile.picture?.data?.url);
 
@@ -343,6 +425,8 @@ async function startServer() {
         provider: 'facebook',
         providerUserId: profile.id,
         email: profile.email,
+        // Only auto-link by email from Facebook when verified via server-verified Graph response
+        emailVerified: Boolean(profile.email),
         name: profile.name,
         avatarUrl,
         linkUid: verified.linkUid,
@@ -390,7 +474,7 @@ async function startServer() {
   });
 
   app.post('/api/auth/logout', (req, res) => {
-    if (req.headers.origin && !isAllowedRequestOrigin(req.headers.origin)) {
+    if (!isAllowedRequestOrigin(req.headers.origin)) {
       res.status(403).json({ error: 'Forbidden origin' });
       return;
     }
@@ -408,8 +492,8 @@ async function startServer() {
     }
     const cookies = parseCookieHeader(req.headers.cookie);
     const session = getOAuthSession(cookies[SESSION_COOKIE_NAME]);
-    // CSRF guard when authenticated via SameSite=None session cookie
-    if (session && req.headers.origin && !isAllowedRequestOrigin(req.headers.origin)) {
+    // Strict CSRF guard for SameSite=None session cookie
+    if (session && !isAllowedRequestOrigin(req.headers.origin)) {
       res.status(403).json({ error: 'Forbidden origin' });
       return;
     }
@@ -447,7 +531,7 @@ async function startServer() {
   });
 
   app.post('/api/auth/unlink', (req, res) => {
-    if (req.headers.origin && !isAllowedRequestOrigin(req.headers.origin)) {
+    if (!isAllowedRequestOrigin(req.headers.origin)) {
       res.status(403).json({ error: 'Forbidden origin' });
       return;
     }

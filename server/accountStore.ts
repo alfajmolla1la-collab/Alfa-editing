@@ -8,8 +8,8 @@ export interface StoredPlayerRecord {
   createdAt: number;
   stats: Record<string, unknown>;
   linkedProviders: {
-    google?: { providerId: string; email?: string; name?: string; avatarUrl?: string; linkedAt: number };
-    facebook?: { providerId: string; email?: string; name?: string; avatarUrl?: string; linkedAt: number };
+    google?: { providerId: string; email?: string; emailVerified?: boolean; name?: string; avatarUrl?: string; linkedAt: number };
+    facebook?: { providerId: string; email?: string; emailVerified?: boolean; name?: string; avatarUrl?: string; linkedAt: number };
   };
 }
 
@@ -137,48 +137,69 @@ export function resolveOrLinkOAuthAccount(params: {
   provider: OAuthProviderName;
   providerUserId: string;
   email?: string;
+  emailVerified?: boolean;
   name?: string;
   avatarUrl?: string;
   linkUid?: string;
-}): StoredPlayerRecord & { existed: boolean } {
+}): StoredPlayerRecord & { existed: boolean; linkedByEmail: boolean } {
   const db = loadDb();
   const mapKey = params.provider === 'google' ? 'uidByGoogleId' : 'uidByFacebookId';
+  const otherProvider: OAuthProviderName = params.provider === 'google' ? 'facebook' : 'google';
   const existingUidForProvider = db[mapKey][params.providerUserId];
+  const normalizedEmail = params.email ? params.email.trim().toLowerCase() : undefined;
+
+  // Prevent duplicate accounts across Google & Facebook when verified email matches
+  let matchedByEmailUid: string | undefined;
+  if (!existingUidForProvider && normalizedEmail && params.emailVerified) {
+    for (const [uid, rec] of Object.entries(db.accountsByUid)) {
+      const otherLink = rec.linkedProviders[otherProvider];
+      if (
+        otherLink?.email &&
+        otherLink.emailVerified === true &&
+        otherLink.email.trim().toLowerCase() === normalizedEmail
+      ) {
+        matchedByEmailUid = uid;
+        break;
+      }
+    }
+  }
+
   const candidateUid =
     existingUidForProvider ||
+    matchedByEmailUid ||
     (params.linkUid && params.linkUid.startsWith('8BK-') && params.linkUid !== '8BK-00000000'
       ? params.linkUid
       : `8BK-${Math.floor(10000000 + Math.random() * 89999999)}`);
 
   const now = Date.now();
   const existingRecord = db.accountsByUid[candidateUid];
-  const existed = Boolean(existingUidForProvider && existingRecord);
+  const existed = Boolean((existingUidForProvider || matchedByEmailUid) && existingRecord);
+  const linkedByEmail = Boolean(!existingUidForProvider && matchedByEmailUid && existingRecord);
   const prevLink = existingRecord?.linkedProviders[params.provider];
   const updatedLink = {
     providerId: params.providerUserId,
     email: params.email ?? prevLink?.email,
+    emailVerified: params.emailVerified ?? prevLink?.emailVerified,
     name: params.name ?? prevLink?.name,
     avatarUrl: params.avatarUrl ?? prevLink?.avatarUrl,
     linkedAt: prevLink?.linkedAt ?? now,
   };
 
+  const mergedProviders = existingRecord
+    ? { ...existingRecord.linkedProviders, [params.provider]: updatedLink }
+    : { [params.provider]: updatedLink };
+
   const record: StoredPlayerRecord = existingRecord
     ? {
         ...existingRecord,
         updatedAt: now,
-        // NEVER overwrite existing player stats when re-logging into an existing account!
+        // NEVER overwrite existing player stats when re-logging or linking an existing account!
         stats: {
           ...existingRecord.stats,
           uid: existingRecord.uid,
-          linkedProviders: {
-            ...existingRecord.linkedProviders,
-            [params.provider]: updatedLink,
-          },
+          linkedProviders: mergedProviders,
         },
-        linkedProviders: {
-          ...existingRecord.linkedProviders,
-          [params.provider]: updatedLink,
-        },
+        linkedProviders: mergedProviders,
       }
     : {
         uid: candidateUid,
@@ -186,20 +207,16 @@ export function resolveOrLinkOAuthAccount(params: {
         updatedAt: now,
         stats: {
           uid: candidateUid,
-          linkedProviders: {
-            [params.provider]: updatedLink,
-          },
+          linkedProviders: mergedProviders,
         },
-        linkedProviders: {
-          [params.provider]: updatedLink,
-        },
+        linkedProviders: mergedProviders,
       };
 
   // Update reverse provider index without ever breaking existing account links
   db[mapKey][params.providerUserId] = record.uid;
   db.accountsByUid[record.uid] = record;
   saveDb(db);
-  return { ...record, existed };
+  return { ...record, existed, linkedByEmail };
 }
 
 export function getAccountByUid(uid: string): StoredPlayerRecord | null {

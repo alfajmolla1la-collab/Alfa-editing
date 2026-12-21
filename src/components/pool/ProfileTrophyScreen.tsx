@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ChevronLeft,
   Trophy,
@@ -99,6 +99,16 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
   const [activeProvider, setActiveProvider] = useState<AuthProviderId | null>(null);
   const [recoverUidInput, setRecoverUidInput] = useState('');
   const [socialPhotoFailed, setSocialPhotoFailed] = useState(false);
+  const [lastFailedAuth, setLastFailedAuth] = useState<{
+    provider: AuthProviderId;
+    switchAccount?: boolean;
+  } | null>(null);
+  const popupRef = useRef<Window | null>(null);
+  const pollTimerRef = useRef<number | null>(null);
+  const oauthOutcomeReceivedRef = useRef(false);
+  const applyStatusRef = useRef<
+    ((providerHint?: string, preferCloudName?: boolean) => Promise<boolean>) | null
+  >(null);
 
   const applyAuthenticatedStatus = async (
     providerHint?: string,
@@ -138,12 +148,14 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
     ) {
       onUpdateName(st.name.slice(0, 14));
     }
+    setLastFailedAuth(null);
     setAuthNotice({
       tone: 'ok',
       text: `Signed in with ${label}${st.name ? ` (${st.name})` : ''}! Old account data restored & ID preserved.`,
     });
     return true;
   };
+  applyStatusRef.current = applyAuthenticatedStatus;
 
   useEffect(() => {
     let alive = true;
@@ -174,13 +186,37 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
   useEffect(() => {
     const onMessage = async (event: MessageEvent) => {
       if (!isTrustedOAuthOrigin(event.origin)) return;
+      if (popupRef.current && event.source !== popupRef.current) return;
       if (!event.data || typeof event.data !== 'object') return;
       const msg = event.data as { type?: string; provider?: string; error?: string };
       if (msg.type === 'OAUTH_AUTH_SUCCESS') {
+        oauthOutcomeReceivedRef.current = true;
+        if (pollTimerRef.current !== null) {
+          window.clearInterval(pollTimerRef.current);
+          pollTimerRef.current = null;
+        }
+        popupRef.current = null;
         setAuthBusy(null);
-        await applyAuthenticatedStatus(msg.provider, true);
+        setLastFailedAuth(null);
+        const ok = await applyStatusRef.current?.(msg.provider, true);
+        if (!ok) {
+          const p: AuthProviderId = msg.provider === 'facebook' ? 'facebook' : 'google';
+          setLastFailedAuth({ provider: p });
+          setAuthNotice({
+            tone: 'error',
+            text: `${p === 'facebook' ? 'Facebook' : 'Google'} session could not be verified. Please retry login.`,
+          });
+        }
       } else if (msg.type === 'OAUTH_AUTH_ERROR') {
+        oauthOutcomeReceivedRef.current = true;
+        if (pollTimerRef.current !== null) {
+          window.clearInterval(pollTimerRef.current);
+          pollTimerRef.current = null;
+        }
+        popupRef.current = null;
         setAuthBusy(null);
+        const p: AuthProviderId = msg.provider === 'facebook' ? 'facebook' : 'google';
+        setLastFailedAuth({ provider: p });
         setAuthNotice({
           tone: 'error',
           text: msg.error || 'Login failed. Please check permissions and try again.',
@@ -188,28 +224,42 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
       }
     };
     window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
-  });
+    return () => {
+      window.removeEventListener('message', onMessage);
+      if (pollTimerRef.current !== null) {
+        window.clearInterval(pollTimerRef.current);
+        pollTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const handleOAuthConnect = async (
     provider: AuthProviderId,
     opts?: { switchAccount?: boolean }
   ) => {
+    const providerLabel = provider === 'facebook' ? 'Facebook' : 'Google';
+    if (pollTimerRef.current !== null) {
+      window.clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+    oauthOutcomeReceivedRef.current = false;
     setAuthNotice(null);
+    setLastFailedAuth(null);
     setAuthBusy(opts?.switchAccount ? 'switch' : provider);
     const res = await requestOAuthUrl(provider, stats.uid, opts);
     if (!res.url) {
       setAuthBusy(null);
+      setLastFailedAuth({ provider, switchAccount: opts?.switchAccount });
       const callbackUrl = `${window.location.origin}/auth/${provider}/callback`;
       if (res.setupRequired && res.envVars) {
         setAuthNotice({
           tone: 'error',
-          text: `${provider === 'facebook' ? 'Facebook' : 'Google'} Login needs server secrets ${res.envVars.join(' & ')} and callback URL ${callbackUrl}`,
+          text: `${providerLabel} Login needs server secrets ${res.envVars.join(' & ')} and callback URL ${callbackUrl}`,
         });
       } else {
         setAuthNotice({
           tone: 'error',
-          text: res.error || 'Sign-in unavailable right now.',
+          text: res.error || 'Sign-in unavailable right now. Please check your connection and retry.',
         });
       }
       return;
@@ -221,18 +271,32 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
     );
     if (!popup) {
       setAuthBusy(null);
+      setLastFailedAuth({ provider, switchAccount: opts?.switchAccount });
       setAuthNotice({
         tone: 'error',
-        text: 'Popup blocked by browser. Please allow popups for this site and tap again.',
+        text: 'Popup blocked by browser. Please allow popups for this site and tap Retry.',
       });
       return;
     }
-    const timer = window.setInterval(async () => {
+    popupRef.current = popup;
+    pollTimerRef.current = window.setInterval(async () => {
       if (popup.closed) {
-        window.clearInterval(timer);
+        if (pollTimerRef.current !== null) {
+          window.clearInterval(pollTimerRef.current);
+          pollTimerRef.current = null;
+        }
+        popupRef.current = null;
+        if (oauthOutcomeReceivedRef.current) return;
         setAuthBusy(null);
         // Re-check session status in case COOP severed window.opener
-        await applyAuthenticatedStatus(provider, Boolean(opts?.switchAccount));
+        const ok = await applyStatusRef.current?.(provider, Boolean(opts?.switchAccount));
+        if (!ok && !oauthOutcomeReceivedRef.current) {
+          setLastFailedAuth({ provider, switchAccount: opts?.switchAccount });
+          setAuthNotice({
+            tone: 'error',
+            text: `${providerLabel} login was cancelled or did not complete. Tap Retry to try again.`,
+          });
+        }
       }
     }, 650);
   };
@@ -977,7 +1041,7 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
 
                 {authNotice && (
                   <div
-                    className={`rounded-lg px-2.5 py-1.5 text-[10px] font-bold border ${
+                    className={`rounded-lg px-2.5 py-1.5 text-[10px] font-bold border flex items-center justify-between gap-2 ${
                       authNotice.tone === 'error'
                         ? 'bg-rose-950/60 border-rose-400/45 text-rose-200'
                         : authNotice.tone === 'ok'
@@ -985,7 +1049,20 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
                         : 'bg-sky-950/50 border-sky-400/40 text-sky-200'
                     }`}
                   >
-                    {authNotice.text}
+                    <span className="min-w-0 break-words">{authNotice.text}</span>
+                    {authNotice.tone === 'error' && lastFailedAuth && authBusy === null && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleOAuthConnect(lastFailedAuth.provider, {
+                            switchAccount: lastFailedAuth.switchAccount,
+                          })
+                        }
+                        className="shrink-0 px-2 py-1 rounded bg-rose-500/30 hover:bg-rose-500/50 border border-rose-300/50 text-[9px] font-black text-white uppercase tracking-wide active:scale-95 transition"
+                      >
+                        Retry
+                      </button>
+                    )}
                   </div>
                 )}
                 {backupNotice && (
