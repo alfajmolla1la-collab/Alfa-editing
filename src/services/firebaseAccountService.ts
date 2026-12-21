@@ -1,0 +1,572 @@
+import {
+  AuthProvider,
+  User,
+  linkWithPopup,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  unlink,
+} from 'firebase/auth';
+import {
+  doc,
+  getDoc,
+  serverTimestamp,
+  writeBatch,
+} from 'firebase/firestore';
+import { LinkedProviders, PlayerStats } from '../types/pool';
+import {
+  OperationType,
+  auth,
+  db,
+  facebookProvider,
+  firebaseConfig,
+  googleProvider,
+  handleFirestoreError,
+  testFirestoreConnection,
+} from './firebaseClient';
+import { mergePlayerStatsSafely } from './poolStorage';
+
+export type FirebaseProviderId = 'google' | 'facebook';
+
+export interface FirebaseAuthResult {
+  ok: boolean;
+  user?: User;
+  mergedStats?: PlayerStats;
+  displayName?: string;
+  linkedProviders?: LinkedProviders;
+  linkedExisting?: boolean;
+  error?: string;
+  code?: string;
+  setupRequired?: boolean;
+}
+
+const PERMANENT_UID_RE = /^8BK-[0-9]{8}$/;
+
+function sanitizePermanentUid(raw: string | undefined): string {
+  const clean = (raw || '').trim();
+  if (PERMANENT_UID_RE.test(clean)) return clean;
+  return `8BK-${Math.floor(10000000 + Math.random() * 89999999)}`;
+}
+
+function clampString(raw: unknown, maxLen: number, fallback = ''): string {
+  if (typeof raw !== 'string') return fallback;
+  return raw.slice(0, maxLen);
+}
+
+function nonNegNum(raw: unknown, fallback = 0): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) return fallback;
+  return n;
+}
+
+function stripUndefined<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefined(item)) as unknown as T;
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) out[k] = stripUndefined(v);
+    }
+    return out as T;
+  }
+  return value;
+}
+
+function sanitizeArray<T>(raw: unknown, maxLen: number): T[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, maxLen).map((item) => stripUndefined(item)) as T[];
+}
+
+function sanitizeMap(raw: unknown): Record<string, unknown> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const entries = Object.entries(raw as Record<string, unknown>).slice(0, 180);
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of entries) {
+    if (v !== undefined) out[k] = stripUndefined(v);
+  }
+  return out;
+}
+
+function sanitizePhotoUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol !== 'https:') return null;
+    return parsed.toString().slice(0, 512);
+  } catch {
+    return null;
+  }
+}
+
+export function extractLinkedProvidersFromUser(
+  user: User,
+  privateData?: Record<string, unknown> | null
+): LinkedProviders {
+  const out: LinkedProviders = {};
+  for (const p of user.providerData) {
+    if (p.providerId === 'google.com') {
+      out.google = {
+        providerId: p.uid || user.uid,
+        email: p.email || (typeof privateData?.googleEmail === 'string' ? privateData.googleEmail : undefined) || undefined,
+        name: p.displayName || (typeof privateData?.googleName === 'string' ? privateData.googleName : undefined) || undefined,
+        avatarUrl: sanitizePhotoUrl(p.photoURL) || undefined,
+        linkedAt: Date.now(),
+      };
+    } else if (p.providerId === 'facebook.com') {
+      out.facebook = {
+        providerId: p.uid || user.uid,
+        email: p.email || (typeof privateData?.facebookEmail === 'string' ? privateData.facebookEmail : undefined) || undefined,
+        name: p.displayName || (typeof privateData?.facebookName === 'string' ? privateData.facebookName : undefined) || undefined,
+        avatarUrl: sanitizePhotoUrl(p.photoURL) || undefined,
+        linkedAt: Date.now(),
+      };
+    }
+  }
+  return out;
+}
+
+export function formatFirebaseAuthError(error: unknown, provider: FirebaseProviderId): {
+  message: string;
+  code?: string;
+  setupRequired?: boolean;
+} {
+  const label = provider === 'facebook' ? 'Facebook' : 'Google';
+  const errObj = error as { code?: string; message?: string };
+  const code = typeof errObj?.code === 'string' ? errObj.code : undefined;
+
+  switch (code) {
+    case 'auth/popup-closed-by-user':
+      return { code, message: `${label} sign-in was cancelled. Tap Retry Login to try again.` };
+    case 'auth/cancelled-popup-request':
+      return { code, message: `Previous ${label} sign-in popup was closed. Please try again.` };
+    case 'auth/popup-blocked':
+      return { code, message: 'Sign-in popup was blocked by the browser. Allow popups and tap Retry Login.' };
+    case 'auth/network-request-failed':
+      return { code, message: 'Network error connecting to Firebase. Check your internet connection and retry.' };
+    case 'auth/operation-not-allowed':
+      return {
+        code,
+        setupRequired: true,
+        message:
+          provider === 'facebook'
+            ? `Enable Facebook in Firebase Console → Authentication → Sign-in method (Project: ${firebaseConfig.projectId}), enter your Facebook App ID & App Secret, and register https://${firebaseConfig.authDomain}/__/auth/handler in Meta Developer Console.`
+            : `Enable Google in Firebase Console → Authentication → Sign-in method (Project: ${firebaseConfig.projectId}).`,
+      };
+    case 'auth/unauthorized-domain':
+      return {
+        code,
+        setupRequired: true,
+        message: `Add "${typeof window !== 'undefined' ? window.location.hostname : 'this domain'}" under Firebase Console → Authentication → Settings → Authorized domains.`,
+      };
+    case 'auth/account-exists-with-different-credential':
+      return {
+        code,
+        message:
+          'An account already exists with the same email using a different sign-in provider. Sign in with your existing provider first, then link this one so no duplicate account is created.',
+      };
+    case 'auth/credential-already-in-use':
+      return {
+        code,
+        message: `That ${label} account is already linked to another Firebase profile. Use Switch Account to open it safely.`,
+      };
+    case 'auth/provider-already-linked':
+      return {
+        code,
+        message: `${label} is already connected to your current account.`,
+      };
+    case 'auth/user-disabled':
+      return { code, message: 'This account has been disabled.' };
+    case 'auth/too-many-requests':
+      return { code, message: 'Too many sign-in attempts. Please wait a moment and retry.' };
+    default: {
+      const raw = errObj?.message || `${label} sign-in failed. Please retry.`;
+      return { code, message: raw };
+    }
+  }
+}
+
+function buildProfilePayload(
+  user: User,
+  stats: PlayerStats,
+  displayName: string,
+  includeCreatedAt: boolean
+): Record<string, unknown> {
+  const permanentUid = sanitizePermanentUid(stats.uid);
+  const linkedProviderIds = user.providerData
+    .map((p) => p.providerId)
+    .filter((id): id is string => typeof id === 'string' && id.length > 0)
+    .slice(0, 4);
+
+  const safeName = clampString(displayName || user.displayName || 'Player', 24, 'Player').trim() || 'Player';
+  const payload: Record<string, unknown> = {
+    ownerUid: user.uid,
+    permanentUid,
+    sid: clampString(stats.sid || 'SID-00000000', 32, 'SID-00000000').replace(/[^a-zA-Z0-9_-]/g, ''),
+    displayName: safeName,
+    avatarId: clampString(stats.avatarId || 'king-hustler', 64, 'king-hustler'),
+    bannerId: clampString(stats.bannerId || 'royal-purple', 64, 'royal-purple'),
+    frameId: clampString(stats.frameId || 'gold-basic', 64, 'gold-basic'),
+    photoUrl: sanitizePhotoUrl(user.photoURL),
+    coins: nonNegNum(stats.coins, 0),
+    cash: nonNegNum(stats.cash, 0),
+    xp: nonNegNum(stats.xp, 0),
+    level: Math.max(1, nonNegNum(stats.level, 1)),
+    trophies: nonNegNum(stats.trophies, 0),
+    winChips: nonNegNum(stats.winChips, 0),
+    matchesPlayed: nonNegNum(stats.matchesPlayed, 0),
+    wins: nonNegNum(stats.wins, 0),
+    losses: nonNegNum(stats.losses, 0),
+    ballsPocketed: nonNegNum(stats.ballsPocketed, 0),
+    bestStreak: nonNegNum(stats.bestStreak, 0),
+    currentStreak: nonNegNum(stats.currentStreak, 0),
+    schemaVersion: nonNegNum(stats.schemaVersion, 8),
+    seasonXp: nonNegNum(stats.seasonXp, 0),
+    poolPassPremium: Boolean(stats.poolPassPremium),
+    equippedCueId: clampString(stats.equippedCueId || 'cue-001', 64, 'cue-001'),
+    equippedRingId: stats.equippedRingId ? clampString(stats.equippedRingId, 64) : null,
+    activeTourId: clampString(stats.activeTourId || 'table-1m', 64, 'table-1m'),
+    selectedStickerId: clampString(stats.selectedStickerId || 'chicken', 64, 'chicken'),
+    dailyStreakDay: nonNegNum(stats.dailyStreakDay, 1),
+    lastDailyClaimDate: clampString(stats.lastDailyClaimDate || '', 20),
+    lastSpinDate: clampString(stats.lastSpinDate || '', 20),
+    rings: sanitizeArray<string>(stats.rings, 60),
+    claimableRings: sanitizeArray<string>(stats.claimableRings, 60),
+    unlockedAvatarIds: sanitizeArray<string>(stats.unlockedAvatarIds, 60),
+    unlockedBannerIds: sanitizeArray<string>(stats.unlockedBannerIds, 40),
+    unlockedFrameIds: sanitizeArray<string>(stats.unlockedFrameIds, 40),
+    unlockedStickerIds: sanitizeArray<string>(stats.unlockedStickerIds, 60),
+    unlockedTableSkins: sanitizeArray<string>(stats.unlockedTableSkins, 20),
+    claimedTrophyMilestones: sanitizeArray<number>(stats.claimedTrophyMilestones, 40),
+    seasonClaimedTiers: sanitizeArray<number>(stats.seasonClaimedTiers, 80),
+    seasonPremiumClaimedTiers: sanitizeArray<number>(stats.seasonPremiumClaimedTiers, 80),
+    claimedInboxIds: sanitizeArray<string>(stats.claimedInboxIds, 100),
+    processedMatchIds: sanitizeArray<string>(stats.processedMatchIds, 160),
+    cueLevels: sanitizeMap(stats.cueLevels),
+    ringWinsByTour: sanitizeMap(stats.ringWinsByTour),
+    tourTrophies: sanitizeMap(stats.tourTrophies),
+    customEntryFeeByTour: sanitizeMap(stats.customEntryFeeByTour),
+    chests: sanitizeArray(stats.chests, 4),
+    missions: sanitizeArray(stats.missions, 20),
+    matchHistory: sanitizeArray(stats.matchHistory, 50),
+    club: stats.club && typeof stats.club === 'object' ? sanitizeMap(stats.club) : null,
+    linkedProviderIds,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (includeCreatedAt) {
+    payload.createdAt = serverTimestamp();
+  }
+  return payload;
+}
+
+function buildPrivateInfoPayload(user: User, isCreate: boolean): Record<string, unknown> {
+  const google = user.providerData.find((p) => p.providerId === 'google.com');
+  const facebook = user.providerData.find((p) => p.providerId === 'facebook.com');
+  const out: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+  if (isCreate) out.ownerUid = user.uid;
+  if (user.email) out.email = clampString(user.email, 254);
+  if (google?.email) out.googleEmail = clampString(google.email, 254);
+  if (google?.displayName) out.googleName = clampString(google.displayName, 120);
+  if (facebook?.email) out.facebookEmail = clampString(facebook.email, 254);
+  if (facebook?.displayName) out.facebookName = clampString(facebook.displayName, 120);
+  return out;
+}
+
+export async function loadPlayerFromCloud(user: User): Promise<{
+  exists: boolean;
+  stats: Partial<PlayerStats> | null;
+  displayName?: string;
+  linkedProviders: LinkedProviders;
+}> {
+  const profilePath = `players/${user.uid}`;
+  let profileData: Record<string, unknown> | null = null;
+  try {
+    const snap = await getDoc(doc(db, 'players', user.uid));
+    if (snap.exists()) {
+      profileData = snap.data() as Record<string, unknown>;
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, profilePath);
+  }
+
+  let privateData: Record<string, unknown> | null = null;
+  if (profileData) {
+    const privatePath = `players/${user.uid}/private/info`;
+    try {
+      const privSnap = await getDoc(doc(db, 'players', user.uid, 'private', 'info'));
+      if (privSnap.exists()) {
+        privateData = privSnap.data() as Record<string, unknown>;
+      }
+    } catch {
+      // Optional private doc; do not block player data restoration if missing
+      privateData = null;
+    }
+  }
+
+  const linkedProviders = extractLinkedProvidersFromUser(user, privateData);
+  if (!profileData) {
+    return { exists: false, stats: null, linkedProviders };
+  }
+
+  const restored: Partial<PlayerStats> = {
+    uid: typeof profileData.permanentUid === 'string' ? profileData.permanentUid : undefined,
+    sid: typeof profileData.sid === 'string' ? profileData.sid : undefined,
+    avatarId: typeof profileData.avatarId === 'string' ? profileData.avatarId : undefined,
+    bannerId: typeof profileData.bannerId === 'string' ? profileData.bannerId : undefined,
+    frameId: typeof profileData.frameId === 'string' ? profileData.frameId : undefined,
+    coins: nonNegNum(profileData.coins, 0),
+    cash: nonNegNum(profileData.cash, 0),
+    xp: nonNegNum(profileData.xp, 0),
+    level: Math.max(1, nonNegNum(profileData.level, 1)),
+    trophies: nonNegNum(profileData.trophies, 0),
+    winChips: nonNegNum(profileData.winChips, 0),
+    matchesPlayed: nonNegNum(profileData.matchesPlayed, 0),
+    wins: nonNegNum(profileData.wins, 0),
+    losses: nonNegNum(profileData.losses, 0),
+    ballsPocketed: nonNegNum(profileData.ballsPocketed, 0),
+    bestStreak: nonNegNum(profileData.bestStreak, 0),
+    currentStreak: nonNegNum(profileData.currentStreak, 0),
+    schemaVersion: nonNegNum(profileData.schemaVersion, 8),
+    seasonXp: nonNegNum(profileData.seasonXp, 0),
+    poolPassPremium: Boolean(profileData.poolPassPremium),
+    equippedCueId: typeof profileData.equippedCueId === 'string' ? profileData.equippedCueId : undefined,
+    equippedRingId:
+      profileData.equippedRingId === null
+        ? null
+        : typeof profileData.equippedRingId === 'string'
+        ? profileData.equippedRingId
+        : undefined,
+    activeTourId: typeof profileData.activeTourId === 'string' ? profileData.activeTourId : undefined,
+    selectedStickerId: typeof profileData.selectedStickerId === 'string' ? profileData.selectedStickerId : undefined,
+    dailyStreakDay: nonNegNum(profileData.dailyStreakDay, 1),
+    lastDailyClaimDate: typeof profileData.lastDailyClaimDate === 'string' ? profileData.lastDailyClaimDate : '',
+    lastSpinDate: typeof profileData.lastSpinDate === 'string' ? profileData.lastSpinDate : '',
+    rings: sanitizeArray<string>(profileData.rings, 60),
+    claimableRings: sanitizeArray<string>(profileData.claimableRings, 60),
+    unlockedAvatarIds: sanitizeArray<string>(profileData.unlockedAvatarIds, 60),
+    unlockedBannerIds: sanitizeArray<string>(profileData.unlockedBannerIds, 40),
+    unlockedFrameIds: sanitizeArray<string>(profileData.unlockedFrameIds, 40),
+    unlockedStickerIds: sanitizeArray<string>(profileData.unlockedStickerIds, 60),
+    unlockedTableSkins: sanitizeArray(profileData.unlockedTableSkins, 20) as PlayerStats['unlockedTableSkins'],
+    claimedTrophyMilestones: sanitizeArray<number>(profileData.claimedTrophyMilestones, 40),
+    seasonClaimedTiers: sanitizeArray<number>(profileData.seasonClaimedTiers, 80),
+    seasonPremiumClaimedTiers: sanitizeArray<number>(profileData.seasonPremiumClaimedTiers, 80),
+    claimedInboxIds: sanitizeArray<string>(profileData.claimedInboxIds, 100),
+    processedMatchIds: sanitizeArray<string>(profileData.processedMatchIds, 160),
+    cueLevels: sanitizeMap(profileData.cueLevels) as Record<string, number>,
+    ringWinsByTour: sanitizeMap(profileData.ringWinsByTour) as Record<string, number>,
+    tourTrophies: sanitizeMap(profileData.tourTrophies) as Record<string, number>,
+    customEntryFeeByTour: sanitizeMap(profileData.customEntryFeeByTour) as Record<string, number>,
+    chests: sanitizeArray(profileData.chests, 4) as PlayerStats['chests'],
+    missions: sanitizeArray(profileData.missions, 20) as PlayerStats['missions'],
+    matchHistory: sanitizeArray(profileData.matchHistory, 50) as PlayerStats['matchHistory'],
+    club: (profileData.club && typeof profileData.club === 'object'
+      ? profileData.club
+      : null) as PlayerStats['club'],
+    linkedProviders,
+  };
+
+  return {
+    exists: true,
+    stats: restored,
+    displayName: typeof profileData.displayName === 'string' ? profileData.displayName : undefined,
+    linkedProviders,
+  };
+}
+
+export async function syncPlayerToCloud(
+  user: User,
+  localStats: PlayerStats,
+  displayName: string
+): Promise<{
+  ok: boolean;
+  mergedStats?: PlayerStats;
+  displayName?: string;
+  linkedProviders?: LinkedProviders;
+  error?: string;
+}> {
+  const profileRef = doc(db, 'players', user.uid);
+  const privateRef = doc(db, 'players', user.uid, 'private', 'info');
+
+  try {
+    const existing = await loadPlayerFromCloud(user);
+    const mergedStats = existing.stats
+      ? mergePlayerStatsSafely(localStats, existing.stats)
+      : { ...localStats, uid: sanitizePermanentUid(localStats.uid), linkedProviders: existing.linkedProviders };
+
+    mergedStats.linkedProviders = existing.linkedProviders;
+    const effectiveName = displayName || existing.displayName || user.displayName || 'Player';
+
+    const batch = writeBatch(db);
+    if (!existing.exists) {
+      batch.set(profileRef, buildProfilePayload(user, mergedStats, effectiveName, true));
+      batch.set(privateRef, buildPrivateInfoPayload(user, true));
+      // Reserve the permanent 8BK-XXXXXXXX ID atomically
+      const indexRef = doc(db, 'playerIdIndex', sanitizePermanentUid(mergedStats.uid));
+      batch.set(indexRef, {
+        ownerUid: user.uid,
+        permanentUid: sanitizePermanentUid(mergedStats.uid),
+        createdAt: serverTimestamp(),
+      });
+    } else {
+      batch.update(profileRef, buildProfilePayload(user, mergedStats, effectiveName, false));
+      const privSnap = await getDoc(privateRef);
+      if (privSnap.exists()) {
+        batch.update(privateRef, buildPrivateInfoPayload(user, false));
+      } else {
+        batch.set(privateRef, buildPrivateInfoPayload(user, true));
+      }
+    }
+
+    await batch.commit();
+    return {
+      ok: true,
+      mergedStats,
+      displayName: effectiveName,
+      linkedProviders: existing.linkedProviders,
+    };
+  } catch (error) {
+    // Handle permanentUid collision gracefully without overwriting someone else's reservation
+    const msg = error instanceof Error ? error.message : String(error);
+    if (msg.toLowerCase().includes('permission') || msg.toLowerCase().includes('insufficient')) {
+      try {
+        handleFirestoreError(error, OperationType.WRITE, `players/${user.uid}`);
+      } catch (wrapped) {
+        return {
+          ok: false,
+          error: 'Cloud Firestore denied the save. Verify you are signed in and try again.',
+        };
+      }
+    }
+    return {
+      ok: false,
+      error: msg || 'Could not sync progress to Cloud Firestore right now.',
+    };
+  }
+}
+
+function getProviderObject(provider: FirebaseProviderId): AuthProvider {
+  return provider === 'facebook' ? facebookProvider : googleProvider;
+}
+
+export async function connectFirebaseProvider(
+  provider: FirebaseProviderId,
+  localStats: PlayerStats,
+  displayName: string,
+  options?: { switchAccount?: boolean; linkIfSignedIn?: boolean }
+): Promise<FirebaseAuthResult> {
+  const providerKey = provider === 'facebook' ? 'facebook.com' : 'google.com';
+  const authProvider = getProviderObject(provider);
+
+  try {
+    let user: User;
+    let linkedExisting = false;
+    const current = auth.currentUser;
+
+    const alreadyLinked = Boolean(current?.providerData.some((p) => p.providerId === providerKey));
+    if (
+      current &&
+      options?.linkIfSignedIn &&
+      !options?.switchAccount &&
+      !alreadyLinked
+    ) {
+      const cred = await linkWithPopup(current, authProvider);
+      user = cred.user;
+      linkedExisting = true;
+    } else {
+      const cred = await signInWithPopup(auth, authProvider);
+      user = cred.user;
+    }
+
+    const synced = await syncPlayerToCloud(user, localStats, displayName || user.displayName || 'Player');
+    if (!synced.ok) {
+      return {
+        ok: true,
+        user,
+        linkedProviders: extractLinkedProvidersFromUser(user),
+        mergedStats: {
+          ...localStats,
+          linkedProviders: extractLinkedProvidersFromUser(user),
+        },
+        displayName: user.displayName || displayName,
+        linkedExisting,
+        error: synced.error,
+      };
+    }
+
+    return {
+      ok: true,
+      user,
+      mergedStats: synced.mergedStats,
+      displayName: synced.displayName,
+      linkedProviders: synced.linkedProviders,
+      linkedExisting,
+    };
+  } catch (error) {
+    const formatted = formatFirebaseAuthError(error, provider);
+    return {
+      ok: false,
+      error: formatted.message,
+      code: formatted.code,
+      setupRequired: formatted.setupRequired,
+    };
+  }
+}
+
+export async function unlinkFirebaseProvider(
+  provider: FirebaseProviderId
+): Promise<{ ok: boolean; linkedProviders?: LinkedProviders; error?: string }> {
+  const user = auth.currentUser;
+  if (!user) {
+    return { ok: false, error: 'You are not signed in.' };
+  }
+  const providerKey = provider === 'facebook' ? 'facebook.com' : 'google.com';
+  if (user.providerData.length <= 1) {
+    return {
+      ok: false,
+      error: 'Link another sign-in provider (Google or Facebook) before disconnecting your last one, or tap Logout instead.',
+    };
+  }
+  try {
+    const updated = await unlink(user, providerKey);
+    return { ok: true, linkedProviders: extractLinkedProvidersFromUser(updated) };
+  } catch (error) {
+    const formatted = formatFirebaseAuthError(error, provider);
+    return { ok: false, error: formatted.message };
+  }
+}
+
+export async function signOutFirebase(): Promise<{ ok: boolean; error?: string }> {
+  try {
+    await signOut(auth);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Logout failed.' };
+  }
+}
+
+export function subscribeFirebaseAuth(
+  callback: (user: User | null) => void
+): () => void {
+  return onAuthStateChanged(auth, callback);
+}
+
+export async function checkFirebaseHealth(): Promise<{ ok: boolean; projectId: string; error?: string }> {
+  const res = await testFirestoreConnection();
+  return {
+    ok: res.ok,
+    projectId: firebaseConfig.projectId,
+    error: res.error,
+  };
+}
+
+export function getFirebaseProjectInfo(): { projectId: string; authDomain: string; databaseId: string } {
+  return {
+    projectId: firebaseConfig.projectId,
+    authDomain: firebaseConfig.authDomain,
+    databaseId: firebaseConfig.firestoreDatabaseId,
+  };
+}

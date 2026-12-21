@@ -1,0 +1,349 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidPermanentUid(id) {
+      return id is string && id.size() == 12 && id.matches('^8BK-[0-9]{8}$');
+    }
+
+    function isBoundedString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isOptionalBoundedString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || isBoundedString(data[key], maxLen);
+    }
+
+    function isOptionalBoundedList(data, key, maxLen) {
+      return !(key in data) || (
+        data[key] is list &&
+        data[key].size() <= maxLen &&
+        (data[key].size() == 0 || data[key][0] is string || data[key][0] is int || data[key][0] is map)
+      );
+    }
+
+    function isOptionalMap(data, key) {
+      return !(key in data) || data[key] == null || (data[key] is map && data[key].size() <= 200);
+    }
+
+    function isNonNegNumber(val) {
+      return (val is int || val is float) && val >= 0;
+    }
+
+    function isValidPlayerProfile(data) {
+      return data.keys().hasAll([
+        'ownerUid',
+        'permanentUid',
+        'displayName',
+        'coins',
+        'cash',
+        'xp',
+        'level',
+        'trophies',
+        'winChips',
+        'matchesPlayed',
+        'wins',
+        'losses',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerUid',
+        'permanentUid',
+        'sid',
+        'displayName',
+        'avatarId',
+        'bannerId',
+        'frameId',
+        'photoUrl',
+        'coins',
+        'cash',
+        'xp',
+        'level',
+        'trophies',
+        'winChips',
+        'matchesPlayed',
+        'wins',
+        'losses',
+        'ballsPocketed',
+        'bestStreak',
+        'currentStreak',
+        'schemaVersion',
+        'seasonXp',
+        'poolPassPremium',
+        'equippedCueId',
+        'equippedRingId',
+        'activeTourId',
+        'selectedStickerId',
+        'dailyStreakDay',
+        'lastDailyClaimDate',
+        'lastSpinDate',
+        'rings',
+        'claimableRings',
+        'unlockedAvatarIds',
+        'unlockedBannerIds',
+        'unlockedFrameIds',
+        'unlockedStickerIds',
+        'unlockedTableSkins',
+        'claimedTrophyMilestones',
+        'seasonClaimedTiers',
+        'seasonPremiumClaimedTiers',
+        'claimedInboxIds',
+        'processedMatchIds',
+        'cueLevels',
+        'ringWinsByTour',
+        'tourTrophies',
+        'customEntryFeeByTour',
+        'chests',
+        'missions',
+        'matchHistory',
+        'club',
+        'linkedProviderIds',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.ownerUid == request.auth.uid &&
+      isValidPermanentUid(data.permanentUid) &&
+      isOptionalBoundedString(data, 'sid', 32) &&
+      isBoundedString(data.displayName, 24) &&
+      isOptionalBoundedString(data, 'avatarId', 64) &&
+      isOptionalBoundedString(data, 'bannerId', 64) &&
+      isOptionalBoundedString(data, 'frameId', 64) &&
+      isOptionalBoundedString(data, 'photoUrl', 512) &&
+      isNonNegNumber(data.coins) &&
+      isNonNegNumber(data.cash) &&
+      isNonNegNumber(data.xp) &&
+      isNonNegNumber(data.level) &&
+      data.level >= 1 &&
+      isNonNegNumber(data.trophies) &&
+      isNonNegNumber(data.winChips) &&
+      isNonNegNumber(data.matchesPlayed) &&
+      isNonNegNumber(data.wins) &&
+      isNonNegNumber(data.losses) &&
+      (!('ballsPocketed' in data) || isNonNegNumber(data.ballsPocketed)) &&
+      (!('bestStreak' in data) || isNonNegNumber(data.bestStreak)) &&
+      (!('currentStreak' in data) || isNonNegNumber(data.currentStreak)) &&
+      (!('schemaVersion' in data) || isNonNegNumber(data.schemaVersion)) &&
+      (!('seasonXp' in data) || isNonNegNumber(data.seasonXp)) &&
+      (!('poolPassPremium' in data) || data.poolPassPremium is bool) &&
+      isOptionalBoundedString(data, 'equippedCueId', 64) &&
+      isOptionalBoundedString(data, 'equippedRingId', 64) &&
+      isOptionalBoundedString(data, 'activeTourId', 64) &&
+      isOptionalBoundedString(data, 'selectedStickerId', 64) &&
+      (!('dailyStreakDay' in data) || isNonNegNumber(data.dailyStreakDay)) &&
+      isOptionalBoundedString(data, 'lastDailyClaimDate', 20) &&
+      isOptionalBoundedString(data, 'lastSpinDate', 20) &&
+      isOptionalBoundedList(data, 'rings', 60) &&
+      isOptionalBoundedList(data, 'claimableRings', 60) &&
+      isOptionalBoundedList(data, 'unlockedAvatarIds', 60) &&
+      isOptionalBoundedList(data, 'unlockedBannerIds', 40) &&
+      isOptionalBoundedList(data, 'unlockedFrameIds', 40) &&
+      isOptionalBoundedList(data, 'unlockedStickerIds', 60) &&
+      isOptionalBoundedList(data, 'unlockedTableSkins', 20) &&
+      isOptionalBoundedList(data, 'claimedTrophyMilestones', 40) &&
+      isOptionalBoundedList(data, 'seasonClaimedTiers', 80) &&
+      isOptionalBoundedList(data, 'seasonPremiumClaimedTiers', 80) &&
+      isOptionalBoundedList(data, 'claimedInboxIds', 100) &&
+      isOptionalBoundedList(data, 'processedMatchIds', 160) &&
+      isOptionalMap(data, 'cueLevels') &&
+      isOptionalMap(data, 'ringWinsByTour') &&
+      isOptionalMap(data, 'tourTrophies') &&
+      isOptionalMap(data, 'customEntryFeeByTour') &&
+      isOptionalBoundedList(data, 'chests', 4) &&
+      isOptionalBoundedList(data, 'missions', 20) &&
+      isOptionalBoundedList(data, 'matchHistory', 50) &&
+      isOptionalMap(data, 'club') &&
+      isOptionalBoundedList(data, 'linkedProviderIds', 4) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateInfo(data) {
+      return data.keys().hasAll(['ownerUid', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'ownerUid',
+          'email',
+          'googleEmail',
+          'googleName',
+          'facebookEmail',
+          'facebookName',
+          'updatedAt'
+        ]) &&
+        data.ownerUid == request.auth.uid &&
+        isOptionalBoundedString(data, 'email', 254) &&
+        isOptionalBoundedString(data, 'googleEmail', 254) &&
+        isOptionalBoundedString(data, 'googleName', 120) &&
+        isOptionalBoundedString(data, 'facebookEmail', 254) &&
+        isOptionalBoundedString(data, 'facebookName', 120) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPlayerIdIndex(data, permanentUid) {
+      return data.keys().hasAll(['ownerUid', 'permanentUid', 'createdAt']) &&
+        data.keys().hasOnly(['ownerUid', 'permanentUid', 'createdAt']) &&
+        data.ownerUid == request.auth.uid &&
+        isValidPermanentUid(permanentUid) &&
+        data.permanentUid == permanentUid &&
+        data.createdAt is timestamp;
+    }
+
+    // Master player profile & saved progression (strictly owner-only)
+    match /players/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidPlayerProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidPlayerProfile(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'permanentUid',
+          'sid',
+          'displayName',
+          'avatarId',
+          'bannerId',
+          'frameId',
+          'photoUrl',
+          'coins',
+          'cash',
+          'xp',
+          'level',
+          'trophies',
+          'winChips',
+          'matchesPlayed',
+          'wins',
+          'losses',
+          'ballsPocketed',
+          'bestStreak',
+          'currentStreak',
+          'schemaVersion',
+          'seasonXp',
+          'poolPassPremium',
+          'equippedCueId',
+          'equippedRingId',
+          'activeTourId',
+          'selectedStickerId',
+          'dailyStreakDay',
+          'lastDailyClaimDate',
+          'lastSpinDate',
+          'rings',
+          'claimableRings',
+          'unlockedAvatarIds',
+          'unlockedBannerIds',
+          'unlockedFrameIds',
+          'unlockedStickerIds',
+          'unlockedTableSkins',
+          'claimedTrophyMilestones',
+          'seasonClaimedTiers',
+          'seasonPremiumClaimedTiers',
+          'claimedInboxIds',
+          'processedMatchIds',
+          'cueLevels',
+          'ringWinsByTour',
+          'tourTrophies',
+          'customEntryFeeByTour',
+          'chests',
+          'missions',
+          'matchHistory',
+          'club',
+          'linkedProviderIds',
+          'updatedAt'
+        ]);
+
+      allow delete: if false;
+
+      // Isolated PII subcollection (owner-only, supports atomic batch creation with parent)
+      match /private/{docId} {
+        allow get: if isValidId(userId)
+          && isValidId(docId)
+          && isOwner(userId)
+          && exists(/databases/$(database)/documents/players/$(userId))
+          && get(/databases/$(database)/documents/players/$(userId)).data.ownerUid == request.auth.uid;
+        allow list: if false;
+
+        allow create: if isValidId(userId)
+          && isValidId(docId)
+          && isOwner(userId)
+          && isValidPrivateInfo(incoming())
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/players/$(userId))
+          && getAfter(/databases/$(database)/documents/players/$(userId)).data.ownerUid == request.auth.uid;
+
+        allow update: if isValidId(userId)
+          && isValidId(docId)
+          && isOwner(userId)
+          && isValidPrivateInfo(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'email',
+            'googleEmail',
+            'googleName',
+            'facebookEmail',
+            'facebookName',
+            'updatedAt'
+          ]);
+
+        allow delete: if false;
+      }
+    }
+
+    // Permanent 8BK-XXXXXXXX Player ID reservation index (prevents duplicate IDs)
+    match /playerIdIndex/{permanentUid} {
+      allow get: if isValidPermanentUid(permanentUid)
+        && isSignedIn()
+        && existing().ownerUid == request.auth.uid;
+      allow list: if false;
+
+      allow create: if isValidPermanentUid(permanentUid)
+        && isSignedIn()
+        && isValidPlayerIdIndex(incoming(), permanentUid)
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/players/$(request.auth.uid))
+        && getAfter(/databases/$(database)/documents/players/$(request.auth.uid)).data.ownerUid == request.auth.uid;
+
+      allow update: if false;
+      allow delete: if isValidPermanentUid(permanentUid)
+        && isSignedIn()
+        && existing().ownerUid == request.auth.uid;
+    }
+
+    // Startup connection check document (no PII)
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+  }
+}

@@ -18,7 +18,6 @@ import {
   Sparkles,
   RefreshCw,
   LogOut,
-  Search,
   CircleDot,
   Users,
   Unlink,
@@ -41,23 +40,19 @@ import {
   getEffectiveCueStats,
 } from '../../game/cueCatalog';
 import { exportProgressJson, formatChips, parseImportedProgress } from '../../services/poolStorage';
+import { auth } from '../../services/firebaseClient';
 import {
-  AuthProviderId,
-  checkAuthServerHealth,
-  exchangeNativeAuthCode,
-  fetchAuthProviders,
-  fetchAuthStatus,
-  getStoredAuthServerUrl,
-  isNativeAppRuntime,
-  isTrustedOAuthOrigin,
-  logoutAuthSession,
-  ProviderAvailability,
-  recoverAccountByUid,
-  requestOAuthUrl,
-  setStoredAuthServerUrl,
-  syncStatsWithServer,
-  unlinkOAuthProvider,
-} from '../../services/accountAuth';
+  FirebaseProviderId,
+  checkFirebaseHealth,
+  connectFirebaseProvider,
+  extractLinkedProvidersFromUser,
+  getFirebaseProjectInfo,
+  loadPlayerFromCloud,
+  signOutFirebase,
+  subscribeFirebaseAuth,
+  syncPlayerToCloud,
+  unlinkFirebaseProvider,
+} from '../../services/firebaseAccountService';
 import { TableRingBadge } from './TableRingBadge';
 
 interface ProfileTrophyScreenProps {
@@ -97,406 +92,263 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
   const [copiedUid, setCopiedUid] = useState(false);
   const [customTab, setCustomTab] = useState<'none' | 'avatar' | 'banner' | 'frame'>('none');
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
-  const [providers, setProviders] = useState<ProviderAvailability | null>(null);
-  const [serverChecking, setServerChecking] = useState(true);
-  const [serverUrlInput, setServerUrlInput] = useState(() => getStoredAuthServerUrl());
-  const [showServerConfig, setShowServerConfig] = useState(() => isNativeAppRuntime());
+  const [firebaseChecking, setFirebaseChecking] = useState(true);
+  const [firebaseOnline, setFirebaseOnline] = useState<boolean | null>(null);
   const [authBusy, setAuthBusy] = useState<
-    AuthProviderId | 'sync' | 'recover' | 'logout' | 'switch' | 'unlink' | 'retry' | null
+    FirebaseProviderId | 'sync' | 'logout' | 'switch' | 'unlink' | 'retry' | null
   >(null);
   const [authNotice, setAuthNotice] = useState<{ tone: 'ok' | 'error' | 'info'; text: string } | null>(null);
   const [authSessionActive, setAuthSessionActive] = useState(false);
-  const [activeProvider, setActiveProvider] = useState<AuthProviderId | null>(null);
-  const [recoverUidInput, setRecoverUidInput] = useState('');
+  const [activeProvider, setActiveProvider] = useState<FirebaseProviderId | null>(null);
   const [socialPhotoFailed, setSocialPhotoFailed] = useState(false);
   const [lastFailedAuth, setLastFailedAuth] = useState<{
-    provider: AuthProviderId;
+    provider: FirebaseProviderId;
     switchAccount?: boolean;
   } | null>(null);
-  const popupRef = useRef<Window | null>(null);
-  const pollTimerRef = useRef<number | null>(null);
-  const oauthOutcomeReceivedRef = useRef(false);
-  const applyStatusRef = useRef<
-    ((providerHint?: string, preferCloudName?: boolean) => Promise<boolean>) | null
-  >(null);
+  const firebaseProject = getFirebaseProjectInfo();
+  const statsRef = useRef(stats);
+  statsRef.current = stats;
 
-  const applyAuthenticatedStatus = async (
-    providerHint?: string,
-    preferCloudName?: boolean
-  ) => {
-    const st = await fetchAuthStatus();
-    if (!st.authenticated) return false;
-    setAuthSessionActive(true);
-    setActiveProvider(st.provider ?? null);
-    const label =
-      (st.provider ?? providerHint) === 'facebook' ? 'Facebook' : 'Google';
-    if (st.restoredStats && onRestoreMergedStats) {
-      onRestoreMergedStats(
-        {
-          ...st.restoredStats,
-          linkedProviders: st.linkedProviders ?? st.restoredStats.linkedProviders,
-        },
-        `${label} account`
-      );
-      // Immediately back up local richer stats to the linked server record so nothing is ever lost
-      const serverMatches = Number(st.restoredStats.matchesPlayed) || 0;
-      const serverLevel = Number(st.restoredStats.level) || 1;
-      if (stats.matchesPlayed > serverMatches || stats.level > serverLevel) {
-        syncStatsWithServer({
-          ...stats,
-          uid: st.uid || stats.uid,
-          linkedProviders: st.linkedProviders ?? stats.linkedProviders,
-        }).catch(() => {});
-      }
-    }
-    if (
-      st.name &&
-      (preferCloudName ||
-        !settings.player1Name ||
-        settings.player1Name === 'Alfaj' ||
-        settings.player1Name === 'Player')
-    ) {
-      onUpdateName(st.name.slice(0, 14));
-    }
-    setLastFailedAuth(null);
-    setAuthNotice({
-      tone: 'ok',
-      text: `Signed in with ${label}${st.name ? ` (${st.name})` : ''}! Old account data restored & ID preserved.`,
-    });
-    return true;
+  const getPrimaryProvider = (providerIds: string[]): FirebaseProviderId | null => {
+    if (providerIds.includes('google.com')) return 'google';
+    if (providerIds.includes('facebook.com')) return 'facebook';
+    return null;
   };
-  applyStatusRef.current = applyAuthenticatedStatus;
 
-  const refreshServerConnection = async (showFeedback = false) => {
-    setServerChecking(true);
+  const refreshFirebaseConnection = async (showFeedback = false) => {
+    setFirebaseChecking(true);
     if (showFeedback) {
       setAuthBusy('retry');
       setAuthNotice(null);
     }
-    const health = await checkAuthServerHealth();
-    const p = await fetchAuthProviders();
-    setProviders(p);
-    if (health.ok && p.reachable) {
-      const st = await fetchAuthStatus();
-      if (st.authenticated) {
-        setAuthSessionActive(true);
-        setActiveProvider(st.provider ?? null);
-        if (st.restoredStats && onRestoreMergedStats) {
-          onRestoreMergedStats(
-            {
-              ...st.restoredStats,
-              linkedProviders: st.linkedProviders ?? st.restoredStats.linkedProviders,
-            },
-            `${st.provider === 'facebook' ? 'Facebook' : 'Google'} cloud sync`
-          );
+    const health = await checkFirebaseHealth();
+    setFirebaseOnline(health.ok);
+    if (health.ok) {
+      const current = auth.currentUser;
+      if (current) {
+        try {
+          const cloud = await loadPlayerFromCloud(current);
+          const providerIds = current.providerData.map((p) => p.providerId);
+          setAuthSessionActive(true);
+          setActiveProvider(getPrimaryProvider(providerIds));
+          if (cloud.stats && onRestoreMergedStats) {
+            onRestoreMergedStats(
+              {
+                ...cloud.stats,
+                linkedProviders: cloud.linkedProviders,
+              },
+              'Firebase cloud sync'
+            );
+          }
+        } catch {
+          // Keep current local state if profile read fails temporarily
         }
       }
       if (showFeedback) {
         setAuthNotice({
           tone: 'ok',
-          text: `Connected to authentication server (${p.apiBaseUrl}).`,
+          text: `Connected to Firebase Cloud (${health.projectId}).`,
         });
       }
-    } else {
-      if (!isNativeAppRuntime()) {
-        setShowServerConfig(true);
-      }
-      if (showFeedback) {
-        setAuthNotice({
-          tone: 'error',
-          text: health.error || p.error || 'Could not reach the authentication server. Check your connection and retry.',
-        });
-      }
+    } else if (showFeedback) {
+      setAuthNotice({
+        tone: 'error',
+        text: health.error || 'Could not reach Cloud Firestore. Check your internet connection and retry.',
+      });
     }
-    setServerChecking(false);
+    setFirebaseChecking(false);
     if (showFeedback) setAuthBusy(null);
   };
 
   useEffect(() => {
     let alive = true;
     (async () => {
-      setServerChecking(true);
-      const p = await fetchAuthProviders();
+      setFirebaseChecking(true);
+      const health = await checkFirebaseHealth();
       if (!alive) return;
-      setProviders(p);
-      setServerChecking(false);
-      if (!p.reachable) return;
-      const st = await fetchAuthStatus();
+      setFirebaseOnline(health.ok);
+      setFirebaseChecking(false);
+    })();
+
+    const unsubscribe = subscribeFirebaseAuth(async (user) => {
       if (!alive) return;
-      if (st.authenticated) {
-        setAuthSessionActive(true);
-        setActiveProvider(st.provider ?? null);
-        if (st.restoredStats && onRestoreMergedStats) {
+      if (!user) {
+        setAuthSessionActive(false);
+        setActiveProvider(null);
+        return;
+      }
+      const providerIds = user.providerData.map((p) => p.providerId);
+      setAuthSessionActive(true);
+      setActiveProvider(getPrimaryProvider(providerIds));
+      try {
+        const cloud = await loadPlayerFromCloud(user);
+        if (!alive) return;
+        if (cloud.stats && onRestoreMergedStats) {
           onRestoreMergedStats(
             {
-              ...st.restoredStats,
-              linkedProviders: st.linkedProviders ?? st.restoredStats.linkedProviders,
+              ...cloud.stats,
+              linkedProviders: cloud.linkedProviders,
             },
-            `${st.provider === 'facebook' ? 'Facebook' : 'Google'} cloud sync`
+            'Firebase cloud account'
+          );
+        } else if (onRestoreMergedStats) {
+          onRestoreMergedStats(
+            { linkedProviders: extractLinkedProvidersFromUser(user) },
+            'Firebase account'
           );
         }
+      } catch {
+        // Handled silently on background auth check; manual Sync surfaces errors
       }
-    })();
+    });
+
     return () => {
       alive = false;
+      unsubscribe();
     };
   }, [onRestoreMergedStats]);
 
-  // Listen for native Android deep-link return: com.alfa.editorpro://auth-callback?...
-  useEffect(() => {
-    const onNativeOAuth = async (event: Event) => {
-      const detail = (event as CustomEvent<{ url?: string }>).detail;
-      if (!detail?.url) return;
-      try {
-        const parsed = new URL(detail.url);
-        const provider: AuthProviderId =
-          parsed.searchParams.get('provider') === 'facebook' ? 'facebook' : 'google';
-        const status = parsed.searchParams.get('status');
-        const code = parsed.searchParams.get('code');
-        const errText = parsed.searchParams.get('error');
-        setAuthBusy(null);
-        if (status !== 'ok' || !code) {
-          setLastFailedAuth({ provider });
-          setAuthNotice({
-            tone: 'error',
-            text: errText || `${provider === 'facebook' ? 'Facebook' : 'Google'} login did not complete. Please retry.`,
-          });
-          return;
-        }
-        const exchanged = await exchangeNativeAuthCode(code);
-        if (!exchanged.ok) {
-          setLastFailedAuth({ provider });
-          setAuthNotice({
-            tone: 'error',
-            text: exchanged.error || 'Could not complete sign-in. Please retry.',
-          });
-          return;
-        }
-        await applyStatusRef.current?.(provider, true);
-      } catch {
-        setAuthBusy(null);
-        setAuthNotice({ tone: 'error', text: 'Invalid sign-in callback received. Please retry.' });
-      }
-    };
-    window.addEventListener('8bk:oauth-callback', onNativeOAuth);
-    return () => window.removeEventListener('8bk:oauth-callback', onNativeOAuth);
-  }, []);
-
-  useEffect(() => {
-    const onMessage = async (event: MessageEvent) => {
-      if (!isTrustedOAuthOrigin(event.origin)) return;
-      if (popupRef.current && event.source !== popupRef.current) return;
-      if (!event.data || typeof event.data !== 'object') return;
-      const msg = event.data as { type?: string; provider?: string; error?: string };
-      if (msg.type === 'OAUTH_AUTH_SUCCESS') {
-        oauthOutcomeReceivedRef.current = true;
-        if (pollTimerRef.current !== null) {
-          window.clearInterval(pollTimerRef.current);
-          pollTimerRef.current = null;
-        }
-        popupRef.current = null;
-        setAuthBusy(null);
-        setLastFailedAuth(null);
-        const ok = await applyStatusRef.current?.(msg.provider, true);
-        if (!ok) {
-          const p: AuthProviderId = msg.provider === 'facebook' ? 'facebook' : 'google';
-          setLastFailedAuth({ provider: p });
-          setAuthNotice({
-            tone: 'error',
-            text: `${p === 'facebook' ? 'Facebook' : 'Google'} session could not be verified. Please retry login.`,
-          });
-        }
-      } else if (msg.type === 'OAUTH_AUTH_ERROR') {
-        oauthOutcomeReceivedRef.current = true;
-        if (pollTimerRef.current !== null) {
-          window.clearInterval(pollTimerRef.current);
-          pollTimerRef.current = null;
-        }
-        popupRef.current = null;
-        setAuthBusy(null);
-        const p: AuthProviderId = msg.provider === 'facebook' ? 'facebook' : 'google';
-        setLastFailedAuth({ provider: p });
-        setAuthNotice({
-          tone: 'error',
-          text: msg.error || 'Login failed. Please check permissions and try again.',
-        });
-      }
-    };
-    window.addEventListener('message', onMessage);
-    return () => {
-      window.removeEventListener('message', onMessage);
-      if (pollTimerRef.current !== null) {
-        window.clearInterval(pollTimerRef.current);
-        pollTimerRef.current = null;
-      }
-    };
-  }, []);
-
-  const handleOAuthConnect = async (
-    provider: AuthProviderId,
+  const handleFirebaseConnect = async (
+    provider: FirebaseProviderId,
     opts?: { switchAccount?: boolean }
   ) => {
     const providerLabel = provider === 'facebook' ? 'Facebook' : 'Google';
-    if (pollTimerRef.current !== null) {
-      window.clearInterval(pollTimerRef.current);
-      pollTimerRef.current = null;
-    }
-    oauthOutcomeReceivedRef.current = false;
     setAuthNotice(null);
     setLastFailedAuth(null);
     setAuthBusy(opts?.switchAccount ? 'switch' : provider);
-    const res = await requestOAuthUrl(provider, stats.uid, opts);
-    if (!res.url) {
-      setAuthBusy(null);
-      setLastFailedAuth({ provider, switchAccount: opts?.switchAccount });
-      const callbackUrl =
-        res.redirectUri ||
-        `${providers?.serverOrigin || window.location.origin}/auth/${provider}/callback`;
-      if (res.networkError) {
-        setShowServerConfig(true);
-        setAuthNotice({
-          tone: 'error',
-          text: res.error || 'Could not reach the authentication server. Check your connection and retry.',
-        });
-      } else if (res.setupRequired && res.envVars) {
-        setAuthNotice({
-          tone: 'error',
-          text: `${providerLabel} Login needs server secrets ${res.envVars.join(' & ')} and callback URL ${callbackUrl}`,
-        });
-      } else {
-        setAuthNotice({
-          tone: 'error',
-          text: res.error || 'Sign-in unavailable right now. Please check your connection and retry.',
-        });
+
+    const res = await connectFirebaseProvider(
+      provider,
+      statsRef.current,
+      settings.player1Name,
+      {
+        switchAccount: opts?.switchAccount,
+        linkIfSignedIn: true,
       }
-      return;
-    }
-    if (res.clientMode === 'native') {
-      // Open in system browser so Google/Facebook OAuth works cleanly on Android APK
-      window.open(res.url, '_system');
-      setAuthBusy(null);
-      setAuthNotice({
-        tone: 'info',
-        text: `Finish ${providerLabel} sign-in in your browser to return to 8 Ball King automatically.`,
-      });
-      return;
-    }
-    const popup = window.open(
-      res.url,
-      `8bk_oauth_${provider}`,
-      'width=520,height=660,menubar=no,toolbar=no,status=no'
     );
-    if (!popup) {
-      setAuthBusy(null);
+
+    setAuthBusy(null);
+    if (!res.ok) {
       setLastFailedAuth({ provider, switchAccount: opts?.switchAccount });
       setAuthNotice({
         tone: 'error',
-        text: 'Popup blocked by browser. Please allow popups for this site and tap Retry.',
+        text: res.error || `${providerLabel} sign-in failed. Please retry.`,
       });
       return;
     }
-    popupRef.current = popup;
-    pollTimerRef.current = window.setInterval(async () => {
-      if (popup.closed) {
-        if (pollTimerRef.current !== null) {
-          window.clearInterval(pollTimerRef.current);
-          pollTimerRef.current = null;
-        }
-        popupRef.current = null;
-        if (oauthOutcomeReceivedRef.current) return;
-        setAuthBusy(null);
-        // Re-check session status in case COOP severed window.opener
-        const ok = await applyStatusRef.current?.(provider, Boolean(opts?.switchAccount));
-        if (!ok && !oauthOutcomeReceivedRef.current) {
-          setLastFailedAuth({ provider, switchAccount: opts?.switchAccount });
-          setAuthNotice({
-            tone: 'error',
-            text: `${providerLabel} login was cancelled or did not complete. Tap Retry to try again.`,
-          });
-        }
-      }
-    }, 650);
-  };
 
-  const handleSyncNow = async () => {
-    setAuthBusy('sync');
-    setAuthNotice(null);
-    const res = await syncStatsWithServer(stats);
-    setAuthBusy(null);
-    if (res.ok && res.mergedStats && onRestoreMergedStats) {
+    setFirebaseOnline(true);
+    setAuthSessionActive(true);
+    if (res.user) {
+      setActiveProvider(getPrimaryProvider(res.user.providerData.map((p) => p.providerId)) ?? provider);
+    } else {
+      setActiveProvider(provider);
+    }
+
+    if (res.mergedStats && onRestoreMergedStats) {
       onRestoreMergedStats(
         {
           ...res.mergedStats,
           linkedProviders: res.linkedProviders ?? res.mergedStats.linkedProviders,
         },
-        'Server sync'
+        `${providerLabel} account`
       );
-      setAuthNotice({
-        tone: 'ok',
-        text: 'Progress synced safely with server (Permanent ID, coins, diamonds & cues preserved).',
-      });
-    } else {
-      setAuthNotice({ tone: 'error', text: res.error || 'Could not sync right now.' });
     }
-  };
 
-  const handleRecoverByUid = async () => {
-    const clean = recoverUidInput.trim();
-    if (!clean) {
+    if (
+      res.displayName &&
+      (opts?.switchAccount ||
+        !settings.player1Name ||
+        settings.player1Name === 'Alfaj' ||
+        settings.player1Name === 'Player')
+    ) {
+      onUpdateName(res.displayName.slice(0, 14));
+    }
+
+    setLastFailedAuth(null);
+    if (res.error) {
       setAuthNotice({
-        tone: 'error',
-        text: 'Enter your Permanent Player ID (e.g., 8BK-12345678) to restore your old account.',
+        tone: 'info',
+        text: `Signed in with ${providerLabel}, but cloud sync reported: ${res.error}`,
       });
       return;
     }
-    setAuthBusy('recover');
+
+    setAuthNotice({
+      tone: 'ok',
+      text: res.linkedExisting
+        ? `${providerLabel} linked to your existing Firebase player account! Permanent ID & progress kept.`
+        : `Signed in with ${providerLabel}${res.displayName ? ` (${res.displayName})` : ''}! Progress restored & Permanent ID preserved.`,
+    });
+  };
+
+  const handleSyncNow = async () => {
+    const current = auth.currentUser;
+    if (!current) {
+      setAuthNotice({
+        tone: 'info',
+        text: 'Sign in with Google or Facebook first to sync your progress to Cloud Firestore.',
+      });
+      return;
+    }
+    setAuthBusy('sync');
     setAuthNotice(null);
-    const res = await recoverAccountByUid(clean);
+    const res = await syncPlayerToCloud(current, statsRef.current, settings.player1Name);
     setAuthBusy(null);
-    if (res.found && res.stats && onRestoreMergedStats) {
+    if (res.ok && res.mergedStats && onRestoreMergedStats) {
+      setFirebaseOnline(true);
       onRestoreMergedStats(
         {
-          ...res.stats,
-          linkedProviders: res.linkedProviders ?? res.stats.linkedProviders,
+          ...res.mergedStats,
+          linkedProviders: res.linkedProviders ?? res.mergedStats.linkedProviders,
         },
-        `ID ${clean}`
+        'Firebase cloud sync'
       );
       setAuthNotice({
         tone: 'ok',
-        text: `Restored existing account ${clean}! All saved coins, diamonds, cues & match history merged safely.`,
+        text: 'Progress synced safely with Cloud Firestore (Permanent ID, coins, diamonds & cues preserved).',
       });
-      setRecoverUidInput('');
     } else {
       setAuthNotice({
         tone: 'error',
-        text: res.error || `No saved server record found for ${clean}.`,
+        text: res.error || 'Could not sync right now. Check your connection and retry.',
       });
     }
   };
 
   const handleLogout = async () => {
     setAuthBusy('logout');
-    await logoutAuthSession();
+    const res = await signOutFirebase();
     setAuthBusy(null);
+    if (!res.ok) {
+      setAuthNotice({ tone: 'error', text: res.error || 'Logout failed. Please try again.' });
+      return;
+    }
     setAuthSessionActive(false);
     setActiveProvider(null);
     setAuthNotice({
       tone: 'info',
-      text: 'Logged out of cloud session. Your local progress stays safe on this device.',
+      text: 'Logged out of Firebase session. Your local progress stays safe on this device.',
     });
   };
 
-  const handleUnlink = async (provider: AuthProviderId) => {
+  const handleUnlink = async (provider: FirebaseProviderId) => {
     setAuthBusy('unlink');
-    const res = await unlinkOAuthProvider(provider);
-    setAuthBusy(null);
+    const res = await unlinkFirebaseProvider(provider);
     if (res.ok && onRestoreMergedStats) {
       onRestoreMergedStats({ linkedProviders: res.linkedProviders ?? {} }, `${provider} unlinked`);
+      const current = auth.currentUser;
+      if (current) {
+        setActiveProvider(getPrimaryProvider(current.providerData.map((p) => p.providerId)));
+        await syncPlayerToCloud(current, statsRef.current, settings.player1Name).catch(() => {});
+      }
+      setAuthBusy(null);
       setAuthNotice({
         tone: 'info',
-        text: `Disconnected ${provider === 'facebook' ? 'Facebook' : 'Google'}. Your game progress & Player ID were kept.`,
+        text: `Disconnected ${provider === 'facebook' ? 'Facebook' : 'Google'}. Your game progress & Permanent ID were kept.`,
       });
     } else {
+      setAuthBusy(null);
       setAuthNotice({ tone: 'error', text: res.error || 'Could not disconnect provider.' });
     }
   };
@@ -998,39 +850,39 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
                 </div>
               </div>
 
-              {/* Account Linking (Google & Facebook OAuth 2.0) + Old Account Recovery + Backup */}
+              {/* Account Linking (Firebase Auth: Google & Facebook) + Cloud Firestore Sync + Backup */}
               <div className="rounded-xl bg-[#181a33] border border-white/15 p-3 flex flex-col gap-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-extrabold text-white">
-                        Account Login & Old Account Recovery
+                        Account Login & Cloud Sync
                       </span>
                       <span
                         className={`text-[8.5px] px-1.5 py-0.5 rounded font-black uppercase ${
-                          serverChecking
+                          firebaseChecking
                             ? 'bg-white/10 text-white/70'
-                            : providers?.reachable
+                            : firebaseOnline
                             ? 'bg-emerald-500/20 text-emerald-300'
                             : 'bg-rose-500/25 text-rose-200'
                         }`}
                       >
-                        {serverChecking ? 'Checking…' : providers?.reachable ? 'Server Online' : 'Server Offline'}
+                        {firebaseChecking ? 'Checking…' : firebaseOnline ? 'Firebase Online' : 'Offline'}
                       </span>
                     </div>
                     <div className="text-[10px] text-white/60">
-                      Link Google or Facebook to keep your Permanent Player ID, coins, rings, and history safe.
+                      Sign in with Google or Facebook ({firebaseProject.projectId}) to sync & protect your Permanent Player ID, coins, rings, cues & match history.
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {!providers?.reachable && (
+                    {firebaseOnline === false && (
                       <button
                         type="button"
-                        disabled={authBusy !== null || serverChecking}
-                        onClick={() => refreshServerConnection(true)}
+                        disabled={authBusy !== null || firebaseChecking}
+                        onClick={() => refreshFirebaseConnection(true)}
                         className="flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/45 text-[10px] font-black text-rose-100 active:scale-95 transition disabled:opacity-50"
                       >
-                        <RefreshCw className={`w-3 h-3 ${serverChecking ? 'animate-spin' : ''}`} />
+                        <RefreshCw className={`w-3 h-3 ${firebaseChecking ? 'animate-spin' : ''}`} />
                         Retry Connection
                       </button>
                     )}
@@ -1046,7 +898,7 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
                     <button
                       type="button"
                       disabled={authBusy !== null}
-                      onClick={() => handleOAuthConnect(activeProvider ?? 'facebook', { switchAccount: true })}
+                      onClick={() => handleFirebaseConnect(activeProvider ?? 'google', { switchAccount: true })}
                       className="flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-[10px] font-black text-sky-200 active:scale-95 transition disabled:opacity-50"
                     >
                       <Users className="w-3 h-3" />
@@ -1078,46 +930,12 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
                   </div>
                 </div>
 
-                {/* Native APK / Offline Server URL Configuration */}
-                {(showServerConfig || (!serverChecking && providers && !providers.reachable)) && (
-                  <div className="rounded-lg bg-black/30 border border-white/15 p-2 flex flex-col gap-1.5">
-                    <div className="text-[9.5px] font-bold text-white/75">
-                      Authentication Server URL (HTTPS) — required for Android APK or external access
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <input
-                        type="url"
-                        placeholder="https://your-published-server.example"
-                        value={serverUrlInput}
-                        onChange={(e) => setServerUrlInput(e.target.value)}
-                        className="flex-1 min-w-[180px] rounded-lg bg-black/45 border border-white/15 px-2.5 py-1 text-[10px] font-mono text-white focus:outline-none focus:border-amber-400"
-                      />
-                      <button
-                        type="button"
-                        disabled={authBusy !== null || serverChecking}
-                        onClick={() => {
-                          const saved = setStoredAuthServerUrl(serverUrlInput);
-                          if (!saved.ok) {
-                            setAuthNotice({ tone: 'error', text: saved.error || 'Invalid server URL.' });
-                            return;
-                          }
-                          setServerUrlInput(saved.normalized);
-                          refreshServerConnection(true);
-                        }}
-                        className="px-2.5 py-1 rounded-lg bg-amber-400/25 hover:bg-amber-400/40 border border-amber-300/45 text-[10px] font-black text-amber-100 active:scale-95 transition disabled:opacity-50"
-                      >
-                        Save & Connect
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* Real OAuth Provider Buttons */}
+                {/* Firebase Authentication Provider Buttons */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <button
                     type="button"
                     disabled={authBusy !== null}
-                    onClick={() => handleOAuthConnect('google')}
+                    onClick={() => handleFirebaseConnect('google')}
                     className="flex items-center justify-between px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/20 text-[11px] font-extrabold active:scale-95 transition disabled:opacity-55"
                   >
                     <span className="flex items-center gap-2 min-w-0">
@@ -1127,6 +945,8 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
                       <span className="truncate">
                         {stats.linkedProviders?.google
                           ? `Google: ${stats.linkedProviders.google.email || 'Connected'}`
+                          : authBusy === 'google'
+                          ? 'Connecting Google…'
                           : 'Connect Google'}
                       </span>
                     </span>
@@ -1134,29 +954,25 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
                       className={`shrink-0 text-[9px] px-1.5 py-0.5 rounded font-black ${
                         stats.linkedProviders?.google
                           ? 'bg-emerald-500/25 text-emerald-300'
-                          : !providers?.reachable
+                          : firebaseOnline === false
                           ? 'bg-rose-500/25 text-rose-200'
-                          : providers.google.configured
-                          ? 'bg-sky-500/25 text-sky-200'
-                          : 'bg-amber-500/20 text-amber-200'
+                          : 'bg-sky-500/25 text-sky-200'
                       }`}
                     >
                       {stats.linkedProviders?.google
                         ? 'Connected'
-                        : !providers
+                        : firebaseChecking
                         ? '…'
-                        : !providers.reachable
+                        : firebaseOnline === false
                         ? 'Offline'
-                        : providers.google.configured
-                        ? 'Ready'
-                        : 'Setup Needed'}
+                        : 'Sign In'}
                     </span>
                   </button>
 
                   <button
                     type="button"
                     disabled={authBusy !== null}
-                    onClick={() => handleOAuthConnect('facebook')}
+                    onClick={() => handleFirebaseConnect('facebook')}
                     className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#1877F2]/25 hover:bg-[#1877F2]/40 border border-[#60A5FA]/40 text-[11px] font-extrabold active:scale-95 transition disabled:opacity-55"
                   >
                     <span className="flex items-center gap-2 min-w-0">
@@ -1166,6 +982,8 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
                       <span className="truncate">
                         {stats.linkedProviders?.facebook
                           ? `Facebook: ${stats.linkedProviders.facebook.name || 'Connected'}`
+                          : authBusy === 'facebook'
+                          ? 'Connecting Facebook…'
                           : 'Connect Facebook'}
                       </span>
                     </span>
@@ -1173,61 +991,44 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
                       className={`shrink-0 text-[9px] px-1.5 py-0.5 rounded font-black ${
                         stats.linkedProviders?.facebook
                           ? 'bg-emerald-500/25 text-emerald-300'
-                          : !providers?.reachable
+                          : firebaseOnline === false
                           ? 'bg-rose-500/25 text-rose-200'
-                          : providers.facebook.configured
-                          ? 'bg-sky-500/25 text-sky-200'
-                          : 'bg-amber-500/20 text-amber-200'
+                          : 'bg-sky-500/25 text-sky-200'
                       }`}
                     >
                       {stats.linkedProviders?.facebook
                         ? 'Connected'
-                        : !providers
+                        : firebaseChecking
                         ? '…'
-                        : !providers.reachable
+                        : firebaseOnline === false
                         ? 'Offline'
-                        : providers.facebook.configured
-                        ? 'Ready'
-                        : 'Setup Needed'}
+                        : 'Sign In'}
                     </span>
                   </button>
                 </div>
 
-                {/* Recover Existing Account by Permanent UID + Device Backup/Restore */}
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <div className="relative flex-1 min-w-[160px]">
-                    <Search className="w-3 h-3 text-white/40 absolute left-2 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      placeholder="Restore old Player ID (UID)"
-                      value={recoverUidInput}
-                      onChange={(e) => setRecoverUidInput(e.target.value)}
-                      className="w-full rounded-lg bg-black/35 border border-white/15 pl-6 pr-2 py-1.5 text-[10px] font-mono text-white focus:outline-none focus:border-amber-400"
-                    />
+                {/* Automatic Cloud Restore Note + Local Backup/Restore */}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-black/25 border border-white/10 px-2.5 py-1.5">
+                  <span className="text-[9.5px] text-white/65 min-w-[180px] flex-1">
+                    Signing in with the same Google or Facebook account automatically restores your Permanent ID ({stats.uid}) and saved Cloud Firestore progress.
+                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleExportBackup}
+                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-[10px] font-black text-sky-200 active:scale-95 transition"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Backup
+                    </button>
+                    {onImportProgress && (
+                      <label className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-[10px] font-black text-emerald-200 cursor-pointer active:scale-95 transition">
+                        <Upload className="w-3.5 h-3.5" />
+                        Restore
+                        <input type="file" accept=".json,application/json" onChange={handleImportFile} className="hidden" />
+                      </label>
+                    )}
                   </div>
-                  <button
-                    type="button"
-                    disabled={authBusy !== null}
-                    onClick={handleRecoverByUid}
-                    className="px-2.5 py-1.5 rounded-lg bg-amber-400/25 hover:bg-amber-400/40 border border-amber-300/40 text-[10px] font-black text-amber-200 active:scale-95 transition disabled:opacity-50"
-                  >
-                    Recover
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleExportBackup}
-                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-[10px] font-black text-sky-200 active:scale-95 transition"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    Backup
-                  </button>
-                  {onImportProgress && (
-                    <label className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-[10px] font-black text-emerald-200 cursor-pointer active:scale-95 transition">
-                      <Upload className="w-3.5 h-3.5" />
-                      Restore
-                      <input type="file" accept=".json,application/json" onChange={handleImportFile} className="hidden" />
-                    </label>
-                  )}
                 </div>
 
                 {authNotice && (
@@ -1243,10 +1044,10 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
                     <span className="min-w-0 break-words">{authNotice.text}</span>
                     {authNotice.tone === 'error' && authBusy === null && (
                       <div className="shrink-0 flex items-center gap-1">
-                        {!providers?.reachable && (
+                        {firebaseOnline === false && (
                           <button
                             type="button"
-                            onClick={() => refreshServerConnection(true)}
+                            onClick={() => refreshFirebaseConnection(true)}
                             className="px-2 py-1 rounded bg-rose-500/30 hover:bg-rose-500/50 border border-rose-300/50 text-[9px] font-black text-white uppercase tracking-wide active:scale-95 transition"
                           >
                             Retry Connection
@@ -1256,7 +1057,7 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
                           <button
                             type="button"
                             onClick={() =>
-                              handleOAuthConnect(lastFailedAuth.provider, {
+                              handleFirebaseConnect(lastFailedAuth.provider, {
                                 switchAccount: lastFailedAuth.switchAccount,
                               })
                             }

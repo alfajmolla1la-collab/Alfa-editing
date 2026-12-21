@@ -1,0 +1,105 @@
+{
+  "entities": {
+    "PlayerProfile": {
+      "title": "PlayerProfile",
+      "description": "Authenticated 8 Ball King player game profile and progression (no raw email PII).",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "permanentUid": { "type": "string", "maxLength": 16, "pattern": "^8BK-[0-9]{8}$" },
+        "sid": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 24 },
+        "avatarId": { "type": "string", "maxLength": 64 },
+        "bannerId": { "type": "string", "maxLength": 64 },
+        "frameId": { "type": "string", "maxLength": 64 },
+        "photoUrl": { "type": "string", "maxLength": 512 },
+        "coins": { "type": "number" },
+        "cash": { "type": "number" },
+        "xp": { "type": "number" },
+        "level": { "type": "number" },
+        "trophies": { "type": "number" },
+        "winChips": { "type": "number" },
+        "matchesPlayed": { "type": "number" },
+        "wins": { "type": "number" },
+        "losses": { "type": "number" },
+        "ballsPocketed": { "type": "number" },
+        "bestStreak": { "type": "number" },
+        "currentStreak": { "type": "number" },
+        "schemaVersion": { "type": "number" },
+        "seasonXp": { "type": "number" },
+        "poolPassPremium": { "type": "boolean" },
+        "equippedCueId": { "type": "string", "maxLength": 64 },
+        "equippedRingId": { "type": "string", "maxLength": 64 },
+        "activeTourId": { "type": "string", "maxLength": 64 },
+        "selectedStickerId": { "type": "string", "maxLength": 64 },
+        "dailyStreakDay": { "type": "number" },
+        "lastDailyClaimDate": { "type": "string", "maxLength": 20 },
+        "lastSpinDate": { "type": "string", "maxLength": 20 },
+        "rings": { "type": "array" },
+        "claimableRings": { "type": "array" },
+        "unlockedAvatarIds": { "type": "array" },
+        "unlockedBannerIds": { "type": "array" },
+        "unlockedFrameIds": { "type": "array" },
+        "unlockedStickerIds": { "type": "array" },
+        "unlockedTableSkins": { "type": "array" },
+        "claimedTrophyMilestones": { "type": "array" },
+        "seasonClaimedTiers": { "type": "array" },
+        "seasonPremiumClaimedTiers": { "type": "array" },
+        "claimedInboxIds": { "type": "array" },
+        "processedMatchIds": { "type": "array" },
+        "cueLevels": { "type": "object" },
+        "ringWinsByTour": { "type": "object" },
+        "tourTrophies": { "type": "object" },
+        "customEntryFeeByTour": { "type": "object" },
+        "chests": { "type": "array" },
+        "missions": { "type": "array" },
+        "matchHistory": { "type": "array" },
+        "club": { "type": "object" },
+        "linkedProviderIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "permanentUid", "displayName", "coins", "cash", "xp", "level", "trophies", "winChips", "matchesPlayed", "wins", "losses", "createdAt", "updatedAt"]
+    },
+    "PlayerPrivateInfo": {
+      "title": "PlayerPrivateInfo",
+      "description": "Isolated PII document owned exclusively by the signed-in player.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 254 },
+        "googleEmail": { "type": "string", "maxLength": 254 },
+        "googleName": { "type": "string", "maxLength": 120 },
+        "facebookEmail": { "type": "string", "maxLength": 254 },
+        "facebookName": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "updatedAt"]
+    },
+    "PlayerIdIndex": {
+      "title": "PlayerIdIndex",
+      "description": "Prevents duplicate permanent 8BK player IDs across Firebase accounts.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "permanentUid": { "type": "string", "maxLength": 16, "pattern": "^8BK-[0-9]{8}$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "permanentUid", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/players/{userId}": {
+      "schema": { "$ref": "#/entities/PlayerProfile" },
+      "description": "Master player profile & saved game state scoped strictly to request.auth.uid."
+    },
+    "/players/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/PlayerPrivateInfo" },
+      "description": "Owner-only PII document storing linked provider emails and display names."
+    },
+    "/playerIdIndex/{permanentUid}": {
+      "schema": { "$ref": "#/entities/PlayerIdIndex" },
+      "description": "Unique index reserving a permanent 8BK-XXXXXXXX Player ID to one Firebase ownerUid."
+    }
+  }
+}

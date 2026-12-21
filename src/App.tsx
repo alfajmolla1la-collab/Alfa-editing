@@ -73,7 +73,12 @@ import {
   savePoolSettings,
   savePoolStats,
 } from './services/poolStorage';
-import { fetchAuthStatus } from './services/accountAuth';
+import {
+  loadPlayerFromCloud,
+  subscribeFirebaseAuth,
+  syncPlayerToCloud,
+} from './services/firebaseAccountService';
+import { auth } from './services/firebaseClient';
 import {
   LocalOfflineTransport,
   OnlineMatchStartPayload,
@@ -477,17 +482,63 @@ export function App() {
     [commitStats, showToast]
   );
 
-  // Restore authenticated cloud session safely on startup without overwriting richer local progress
+  // Restore Firebase Authentication & Cloud Firestore profile safely without overwriting richer local progress
+  const firebaseLoadedRef = useRef(false);
+  const firebaseSyncTimerRef = useRef<number | null>(null);
   useEffect(() => {
     let alive = true;
-    fetchAuthStatus().then((st) => {
-      if (!alive || !st.authenticated || !st.restoredStats) return;
-      commitStats((prev) => mergePlayerStatsSafely(prev, st.restoredStats!));
+    const unsubscribe = subscribeFirebaseAuth(async (user) => {
+      if (!user) {
+        firebaseLoadedRef.current = false;
+        return;
+      }
+      try {
+        const cloud = await loadPlayerFromCloud(user);
+        if (!alive) return;
+        firebaseLoadedRef.current = true;
+        if (cloud.stats) {
+          commitStats((prev) =>
+            mergePlayerStatsSafely(prev, {
+              ...cloud.stats!,
+              linkedProviders: cloud.linkedProviders,
+            })
+          );
+        } else {
+          commitStats((prev) => ({
+            ...prev,
+            linkedProviders: {
+              ...prev.linkedProviders,
+              ...cloud.linkedProviders,
+            },
+          }));
+        }
+      } catch {
+        firebaseLoadedRef.current = false;
+      }
     });
     return () => {
       alive = false;
+      unsubscribe();
+      if (firebaseSyncTimerRef.current !== null) {
+        window.clearTimeout(firebaseSyncTimerRef.current);
+        firebaseSyncTimerRef.current = null;
+      }
     };
   }, [commitStats]);
+
+  // Debounced Cloud Firestore persistence for signed-in Firebase users (skips unauthenticated users & rapid bursts)
+  useEffect(() => {
+    const user = auth.currentUser;
+    if (!user || !firebaseLoadedRef.current) return;
+    if (firebaseSyncTimerRef.current !== null) {
+      window.clearTimeout(firebaseSyncTimerRef.current);
+    }
+    firebaseSyncTimerRef.current = window.setTimeout(() => {
+      const currentUser = auth.currentUser;
+      if (!currentUser) return;
+      void syncPlayerToCloud(currentUser, stats, settingsRef.current.player1Name || 'Player');
+    }, 2500);
+  }, [stats]);
 
   // Sync refs
   useEffect(() => {
