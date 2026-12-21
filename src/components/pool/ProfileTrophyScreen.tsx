@@ -234,8 +234,8 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
       }
     );
 
-    setAuthBusy(null);
     if (!res.ok) {
+      setAuthBusy(null);
       setLastFailedAuth({ provider, switchAccount: opts?.switchAccount });
       setAuthNotice({
         tone: 'error',
@@ -244,6 +244,15 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
       return;
     }
 
+    if (res.redirectStarted) {
+      setAuthNotice({
+        tone: 'info',
+        text: `Redirecting to ${providerLabel} sign-in…`,
+      });
+      return;
+    }
+
+    setAuthBusy(null);
     setFirebaseOnline(true);
     setAuthSessionActive(true);
     setIsGuestSession(false);

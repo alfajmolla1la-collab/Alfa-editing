@@ -1,10 +1,14 @@
+import { Capacitor } from '@capacitor/core';
 import {
   AuthProvider,
   User,
+  getRedirectResult,
   linkWithPopup,
+  linkWithRedirect,
   onAuthStateChanged,
   signInAnonymously,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   unlink,
 } from 'firebase/auth';
@@ -34,6 +38,7 @@ export interface FirebaseAuthResult {
   user?: User;
   isGuest?: boolean;
   localGuestOnly?: boolean;
+  redirectStarted?: boolean;
   mergedStats?: PlayerStats;
   displayName?: string;
   linkedProviders?: LinkedProviders;
@@ -45,6 +50,54 @@ export interface FirebaseAuthResult {
 
 const PERMANENT_UID_RE = /^8BK-[0-9]{8}$/;
 const GUEST_ENTERED_KEY = '8bk_guest_entered_v1';
+const PENDING_REDIRECT_KEY = '8bk_pending_redirect_auth_v1';
+
+interface PendingRedirectIntent {
+  provider: FirebaseProviderId;
+  linkedExisting: boolean;
+  startedAt: number;
+}
+
+function savePendingRedirect(intent: PendingRedirectIntent): void {
+  try {
+    if (typeof window === 'undefined') return;
+    window.localStorage.setItem(PENDING_REDIRECT_KEY, JSON.stringify(intent));
+  } catch {
+    // ignore storage limits
+  }
+}
+
+function consumePendingRedirect(): PendingRedirectIntent | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    const raw = window.localStorage.getItem(PENDING_REDIRECT_KEY);
+    if (!raw) return null;
+    window.localStorage.removeItem(PENDING_REDIRECT_KEY);
+    const parsed = JSON.parse(raw) as Partial<PendingRedirectIntent>;
+    if (
+      (parsed.provider === 'google' || parsed.provider === 'facebook') &&
+      typeof parsed.startedAt === 'number' &&
+      Date.now() - parsed.startedAt < 10 * 60 * 1000
+    ) {
+      return {
+        provider: parsed.provider,
+        linkedExisting: Boolean(parsed.linkedExisting),
+        startedAt: parsed.startedAt,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function isNativeAndroidRuntime(): boolean {
+  try {
+    return Capacitor.isNativePlatform();
+  } catch {
+    return false;
+  }
+}
 
 export function hasEnteredAsGuestLocally(): boolean {
   try {
@@ -505,12 +558,33 @@ export async function connectFirebaseProvider(
     const current = auth.currentUser;
 
     const alreadyLinked = Boolean(current?.providerData.some((p) => p.providerId === providerKey));
-    if (
+    const shouldLink = Boolean(
       current &&
-      options?.linkIfSignedIn &&
-      !options?.switchAccount &&
-      !alreadyLinked
-    ) {
+        options?.linkIfSignedIn &&
+        !options?.switchAccount &&
+        !alreadyLinked
+    );
+
+    if (isNativeAndroidRuntime()) {
+      // Capacitor Android WebView: use Firebase redirect flow (never fake login success).
+      savePendingRedirect({
+        provider,
+        linkedExisting: shouldLink,
+        startedAt: Date.now(),
+      });
+      if (shouldLink && current) {
+        await linkWithRedirect(current, authProvider);
+      } else {
+        await signInWithRedirect(auth, authProvider);
+      }
+      return {
+        ok: true,
+        redirectStarted: true,
+        linkedExisting: shouldLink,
+      };
+    }
+
+    if (shouldLink && current) {
       const cred = await linkWithPopup(current, authProvider);
       user = cred.user;
       linkedExisting = true;
@@ -546,7 +620,52 @@ export async function connectFirebaseProvider(
       linkedExisting,
     };
   } catch (error) {
+    consumePendingRedirect();
     const formatted = formatFirebaseAuthError(error, provider);
+    return {
+      ok: false,
+      error: formatted.message,
+      code: formatted.code,
+      setupRequired: formatted.setupRequired,
+    };
+  }
+}
+
+export async function handleFirebaseRedirectResult(
+  localStats: PlayerStats,
+  displayName: string
+): Promise<FirebaseAuthResult | null> {
+  const pending = consumePendingRedirect();
+  try {
+    const result = await getRedirectResult(auth);
+    if (!result?.user) return null;
+
+    const user = result.user;
+    const provider: FirebaseProviderId =
+      result.providerId === 'facebook.com' || pending?.provider === 'facebook'
+        ? 'facebook'
+        : 'google';
+    const synced = await syncPlayerToCloud(
+      user,
+      localStats,
+      displayName || user.displayName || 'Player'
+    );
+    setGuestEnteredLocally(false);
+    return {
+      ok: true,
+      user,
+      isGuest: false,
+      linkedExisting: pending?.linkedExisting ?? false,
+      mergedStats: synced.mergedStats ?? {
+        ...localStats,
+        linkedProviders: extractLinkedProvidersFromUser(user),
+      },
+      displayName: synced.displayName || user.displayName || displayName,
+      linkedProviders: synced.linkedProviders ?? extractLinkedProvidersFromUser(user),
+      error: synced.ok ? undefined : synced.error,
+    };
+  } catch (error) {
+    const formatted = formatFirebaseAuthError(error, pending?.provider ?? 'google');
     return {
       ok: false,
       error: formatted.message,

@@ -92,6 +92,33 @@ jobs:
             echo "Generated CI release keystore (add ANDROID_KEYSTORE_BASE64 secrets for permanent Play Store signing)."
           fi
 
+      - name: Print APK Signing Fingerprints (SHA-1, SHA-256, Facebook Key Hash)
+        run: |
+          CERT_INFO=$(keytool -list -v -keystore "$ANDROID_KEYSTORE_PATH" -alias "$ANDROID_KEY_ALIAS" -storepass "$ANDROID_KEYSTORE_PASSWORD" 2>/dev/null)
+          SHA1=$(echo "$CERT_INFO" | awk '/SHA1:/{print $2; exit}')
+          SHA256=$(echo "$CERT_INFO" | awk '/SHA256:/{print $2; exit}')
+          FB_KEY_HASH=$(echo "$SHA1" | tr -d ':' | xxd -r -p | openssl base64 -A 2>/dev/null || echo "")
+          echo "CERT_SHA1=$SHA1" >> "$GITHUB_ENV"
+          echo "CERT_SHA256=$SHA256" >> "$GITHUB_ENV"
+          echo "FB_KEY_HASH=$FB_KEY_HASH" >> "$GITHUB_ENV"
+          echo "Package ID: com.alfa.editorpro"
+          echo "SHA-1: $SHA1"
+          echo "SHA-256: $SHA256"
+          echo "Facebook Key Hash: $FB_KEY_HASH"
+
+      - name: Configure optional google-services.json from secret
+        env:
+          GOOGLE_SERVICES_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_B64" ]; then
+            echo "$GOOGLE_SERVICES_B64" | base64 -d > android/app/google-services.json
+            echo "FIREBASE_ANDROID_CONFIG=present-from-secret" >> "$GITHUB_ENV"
+            echo "Wrote android/app/google-services.json from repository secret."
+          else
+            echo "FIREBASE_ANDROID_CONFIG=missing-js-sdk-only" >> "$GITHUB_ENV"
+            echo "No GOOGLE_SERVICES_JSON_B64 secret set; building with Firebase JS SDK config (firebase-applet-config.json)."
+          fi
+
       - name: Build Signed Release APK & AAB
         working-directory: android
         run: |
@@ -136,6 +163,12 @@ jobs:
             - **Direct Android Install:** Download `ALFAJ-8-BALL-POOL-v5.0.${{ github.run_number }}.apk`
             - **Google Play Store Bundle:** `ALFAJ-8-BALL-POOL-v5.0.${{ github.run_number }}.aab`
             - **Package ID:** `com.alfa.editorpro`
+            - **Firebase Project:** `invertible-emissary-1flln`
+            - **OAuth Redirect URI:** `https://invertible-emissary-1flln.firebaseapp.com/__/auth/handler`
+            - **Android `google-services.json`:** `${{ env.FIREBASE_ANDROID_CONFIG }}`
+            - **Signing SHA-1:** `${{ env.CERT_SHA1 }}`
+            - **Signing SHA-256:** `${{ env.CERT_SHA256 }}`
+            - **Facebook Android Key Hash:** `${{ env.FB_KEY_HASH }}`
             - **Graphics Compatibility:** OpenGL ES safe Canvas 2D with 3D quaternion ball shading & Low-Graphics Fallback Mode (Mali-G57 MC2 supported, no Vulkan 1.3 required)
             - **Signing Mode:** `${{ env.SIGNING_MODE }}`
           files: |

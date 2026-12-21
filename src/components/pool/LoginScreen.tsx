@@ -55,9 +55,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     const res = await connectFirebaseProvider(provider, stats, settings.player1Name, {
       linkIfSignedIn: true,
     });
-    setBusy(null);
-
     if (!res.ok) {
+      setBusy(null);
       setErrorMsg(
         res.error ||
           `${provider === 'facebook' ? 'Facebook' : 'Google'} sign-in failed. Please retry.`
@@ -65,6 +64,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       return;
     }
 
+    if (res.redirectStarted) {
+      // Capacitor Android redirect flow is navigating out; do not fake success early.
+      return;
+    }
+
+    setBusy(null);
     setFirebaseOnline(true);
     onAuthenticated({
       mergedStats: res.mergedStats,
@@ -157,31 +162,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
         {/* EXACTLY THREE LOGIN OPTIONS */}
         <div className="w-full flex flex-col gap-2.5">
-          {/* 1. Login with Facebook */}
-          <button
-            type="button"
-            disabled={busy !== null}
-            onClick={() => handleSocialLogin('facebook')}
-            className="w-full h-12 sm:h-13 rounded-2xl bg-gradient-to-b from-[#2585ff] to-[#145ec4] hover:from-[#3690ff] hover:to-[#1868d8] border border-[#93c5fd]/55 shadow-[0_6px_18px_rgba(24,119,242,0.45)] px-4 flex items-center justify-between text-white font-extrabold text-sm sm:text-[15px] active:scale-[0.98] transition disabled:opacity-60"
-          >
-            <span className="flex items-center gap-3">
-              <span className="w-7 h-7 rounded-full bg-white text-[#1877F2] font-black text-base flex items-center justify-center shadow-sm">
-                f
-              </span>
-              <span>
-                {busy === 'facebook' ? 'Connecting to Facebook…' : 'Login with Facebook'}
-              </span>
-            </span>
-            {busy === 'facebook' ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : stats.linkedProviders?.facebook ? (
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-400/25 border border-emerald-200/40 text-emerald-100 font-black">
-                Linked
-              </span>
-            ) : null}
-          </button>
-
-          {/* 2. Login with Google */}
+          {/* 1. Continue with Google */}
           <button
             type="button"
             disabled={busy !== null}
@@ -193,13 +174,37 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 G
               </span>
               <span>
-                {busy === 'google' ? 'Connecting to Google…' : 'Login with Google'}
+                {busy === 'google' ? 'Connecting to Google…' : 'Continue with Google'}
               </span>
             </span>
             {busy === 'google' ? (
               <Loader2 className="w-4 h-4 animate-spin text-[#182038]" />
             ) : stats.linkedProviders?.google ? (
               <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-600/15 border border-emerald-600/30 text-emerald-800 font-black">
+                Linked
+              </span>
+            ) : null}
+          </button>
+
+          {/* 2. Continue with Facebook */}
+          <button
+            type="button"
+            disabled={busy !== null}
+            onClick={() => handleSocialLogin('facebook')}
+            className="w-full h-12 sm:h-13 rounded-2xl bg-gradient-to-b from-[#2585ff] to-[#145ec4] hover:from-[#3690ff] hover:to-[#1868d8] border border-[#93c5fd]/55 shadow-[0_6px_18px_rgba(24,119,242,0.45)] px-4 flex items-center justify-between text-white font-extrabold text-sm sm:text-[15px] active:scale-[0.98] transition disabled:opacity-60"
+          >
+            <span className="flex items-center gap-3">
+              <span className="w-7 h-7 rounded-full bg-white text-[#1877F2] font-black text-base flex items-center justify-center shadow-sm">
+                f
+              </span>
+              <span>
+                {busy === 'facebook' ? 'Connecting to Facebook…' : 'Continue with Facebook'}
+              </span>
+            </span>
+            {busy === 'facebook' ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : stats.linkedProviders?.facebook ? (
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-400/25 border border-emerald-200/40 text-emerald-100 font-black">
                 Linked
               </span>
             ) : null}

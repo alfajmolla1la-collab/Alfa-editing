@@ -74,6 +74,7 @@ import {
   savePoolStats,
 } from './services/poolStorage';
 import {
+  handleFirebaseRedirectResult,
   hasEnteredAsGuestLocally,
   loadPlayerFromCloud,
   subscribeFirebaseAuth,
@@ -492,6 +493,38 @@ export function App() {
   const firebaseSyncTimerRef = useRef<number | null>(null);
   useEffect(() => {
     let alive = true;
+
+    void handleFirebaseRedirectResult(
+      statsRef.current,
+      settingsRef.current.player1Name || 'Player'
+    ).then((res) => {
+      if (!alive || !res) return;
+      if (!res.ok) {
+        if (res.error) showToast(res.error);
+        return;
+      }
+      firebaseLoadedRef.current = true;
+      if (res.mergedStats) {
+        commitStats((prev) => mergePlayerStatsSafely(prev, res.mergedStats!));
+      }
+      if (
+        res.displayName &&
+        (!settingsRef.current.player1Name ||
+          settingsRef.current.player1Name === 'Alfaj' ||
+          settingsRef.current.player1Name === 'Player')
+      ) {
+        updateSettings({ player1Name: res.displayName.slice(0, 14) });
+      }
+      showToast(
+        res.linkedExisting
+          ? 'Account linked! Your Permanent ID & progress are preserved.'
+          : 'Signed in & cloud progress restored!'
+      );
+      if (screenRef.current === 'LOGIN') {
+        setScreen('HOME_LOBBY');
+      }
+    });
+
     const unsubscribe = subscribeFirebaseAuth(async (user) => {
       const isInitial = !initialAuthHandledRef.current;
       initialAuthHandledRef.current = true;
