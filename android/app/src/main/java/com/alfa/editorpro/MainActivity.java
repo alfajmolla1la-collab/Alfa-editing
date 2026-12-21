@@ -1,7 +1,9 @@
 package com.alfa.editorpro;
 
+import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
@@ -12,6 +14,7 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
+import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
     @Override
@@ -59,16 +62,39 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        dispatchOAuthCallback(intent);
+    }
+
+    @Override
     public void onResume() {
         super.onResume();
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         enableImmersiveMode();
+        dispatchOAuthCallback(getIntent());
     }
 
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) enableImmersiveMode();
+    }
+
+    private void dispatchOAuthCallback(Intent intent) {
+        if (intent == null || this.bridge == null || this.bridge.getWebView() == null) return;
+        Uri data = intent.getData();
+        if (data == null) return;
+        if (!"com.alfa.editorpro".equals(data.getScheme()) || !"auth-callback".equals(data.getHost())) {
+            return;
+        }
+        String rawUrl = data.toString();
+        intent.setData(null);
+        String js = "window.dispatchEvent(new CustomEvent('8bk:oauth-callback', { detail: { url: "
+            + JSONObject.quote(rawUrl)
+            + " } }));";
+        this.bridge.getWebView().post(() -> this.bridge.getWebView().evaluateJavascript(js, null));
     }
 
     private void enableImmersiveMode() {

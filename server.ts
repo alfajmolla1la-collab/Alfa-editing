@@ -8,9 +8,12 @@ import crypto from 'node:crypto';
 import {
   SESSION_COOKIE_NAME,
   STATE_COOKIE_NAME,
+  consumeExchangeCode,
   consumeOAuthState,
+  createExchangeCode,
   createOAuthState,
   deleteOAuthSession,
+  getAppUrl,
   getOAuthSession,
   getRedirectUri,
   isAllowedRequestOrigin,
@@ -18,6 +21,8 @@ import {
   renderOAuthCallbackHtml,
   sanitizeHttpsUrl,
   saveOAuthSession,
+  type OAuthClientMode,
+  type SessionEntry,
 } from './server/oauthHelpers.ts';
 import {
   getAccountByUid,
@@ -149,21 +154,69 @@ async function startServer() {
     path: '/',
   };
 
+  const getRequestOriginHint = (req: express.Request): string | undefined => {
+    const rawProto = (req.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0]?.trim();
+    const proto = rawProto || req.protocol || 'http';
+    const rawHost = (req.headers['x-forwarded-host'] as string | undefined)?.split(',')[0]?.trim();
+    const host = rawHost || req.get('host');
+    if (!host) return undefined;
+    return `${proto}://${host}`;
+  };
+
+  const extractSessionToken = (req: express.Request): { token?: string; viaBearer: boolean } => {
+    const authHeader = req.headers.authorization;
+    if (typeof authHeader === 'string' && authHeader.toLowerCase().startsWith('bearer ')) {
+      const token = authHeader.slice(7).trim();
+      if (token) return { token, viaBearer: true };
+    }
+    const cookies = parseCookieHeader(req.headers.cookie);
+    return { token: cookies[SESSION_COOKIE_NAME], viaBearer: false };
+  };
+
+  const getAuthenticatedSession = (
+    req: express.Request
+  ): { session: SessionEntry | null; token?: string; viaBearer: boolean } => {
+    const { token, viaBearer } = extractSessionToken(req);
+    return { session: getOAuthSession(token), token, viaBearer };
+  };
+
+  // Strict allowlisted CORS for /api/* (supports Android Capacitor WebView + hosted Web origins)
+  app.use('/api', (req, res, next) => {
+    const origin = req.headers.origin;
+    const hint = getRequestOriginHint(req);
+    if (origin && isAllowedRequestOrigin(origin, hint)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    }
+    if (req.method === 'OPTIONS') {
+      res.status(origin && isAllowedRequestOrigin(origin, hint) ? 204 : 403).end();
+      return;
+    }
+    next();
+  });
+
   // Report configured OAuth providers (never exposes secrets)
-  app.get('/api/auth/providers', (_req, res) => {
+  app.get('/api/auth/providers', (req, res) => {
     const googleConfigured = Boolean(process.env['GOOGLE_CLIENT_ID'] && process.env['GOOGLE_CLIENT_SECRET']);
     const facebookConfigured = Boolean(process.env['FACEBOOK_APP_ID'] && process.env['FACEBOOK_APP_SECRET']);
+    const hint = getRequestOriginHint(req);
     res.json({
       google: {
         configured: googleConfigured,
         envVars: ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'],
         callbackPath: '/auth/google/callback',
+        redirectUri: getRedirectUri('/auth/google/callback', hint),
       },
       facebook: {
         configured: facebookConfigured,
         envVars: ['FACEBOOK_APP_ID', 'FACEBOOK_APP_SECRET'],
         callbackPath: '/auth/facebook/callback',
+        redirectUri: getRedirectUri('/auth/facebook/callback', hint),
       },
+      serverOrigin: getAppUrl(hint),
     });
   });
 
@@ -171,34 +224,47 @@ async function startServer() {
   app.get('/api/auth/google/url', (req, res) => {
     const clientId = process.env['GOOGLE_CLIENT_ID'];
     const clientSecret = process.env['GOOGLE_CLIENT_SECRET'];
+    const hint = getRequestOriginHint(req);
+    const redirectUri = getRedirectUri('/auth/google/callback', hint);
     if (!clientId || !clientSecret) {
       res.status(400).json({
         setupRequired: true,
         envVars: ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'],
+        redirectUri,
         error: 'Google Sign-In is not configured yet. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Settings > Secrets.',
       });
       return;
     }
     const switchAccount = req.query['switchAccount'] === '1';
+    const clientMode: OAuthClientMode = req.query['client'] === 'native' ? 'native' : 'web';
     const linkUid =
       !switchAccount && typeof req.query['linkUid'] === 'string' ? req.query['linkUid'] : undefined;
-    const { state, nonce } = createOAuthState('google', linkUid);
-    res.cookie(STATE_COOKIE_NAME, nonce, {
-      httpOnly: true,
-      secure: true,
-      sameSite: 'none',
-      path: '/auth/google/callback',
-      maxAge: 10 * 60 * 1000,
+    const { state, nonce } = createOAuthState('google', linkUid, {
+      clientMode,
+      returnOrigin: req.headers.origin,
     });
+    if (clientMode === 'web') {
+      res.cookie(STATE_COOKIE_NAME, nonce, {
+        httpOnly: true,
+        secure: true,
+        sameSite: 'none',
+        path: '/auth/google/callback',
+        maxAge: 10 * 60 * 1000,
+      });
+    }
     const params = new URLSearchParams({
       client_id: clientId,
-      redirect_uri: getRedirectUri('/auth/google/callback'),
+      redirect_uri: redirectUri,
       response_type: 'code',
       scope: 'openid email profile',
       state,
       prompt: 'select_account',
     });
-    res.json({ url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}` });
+    res.json({
+      url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`,
+      redirectUri,
+      clientMode,
+    });
   });
 
   // 1b. Google OAuth Callback (both with and without trailing slash)
@@ -216,13 +282,17 @@ async function startServer() {
       path: '/auth/google/callback',
     });
 
-    const verified = consumeOAuthState('google', state, cookies[STATE_COOKIE_NAME]);
+    const hint = getRequestOriginHint(req);
+    const verified = consumeOAuthState('google', state, cookies[STATE_COOKIE_NAME], true);
     if (error || !code || !verified.ok) {
       const msg =
         error === 'access_denied'
           ? 'Google sign-in was cancelled.'
           : errorDesc || error || 'Security check expired — please retry Google Sign-In.';
-      res.status(400).type('html').send(renderOAuthCallbackHtml(false, 'google', msg));
+      res
+        .status(400)
+        .type('html')
+        .send(renderOAuthCallbackHtml(false, 'google', msg, { clientMode: verified.clientMode }));
       return;
     }
 
@@ -239,7 +309,7 @@ async function startServer() {
           code,
           client_id: process.env['GOOGLE_CLIENT_ID'] || '',
           client_secret: process.env['GOOGLE_CLIENT_SECRET'] || '',
-          redirect_uri: getRedirectUri('/auth/google/callback'),
+          redirect_uri: getRedirectUri('/auth/google/callback', hint),
         }),
       });
       if (!tokenRes.ok || !tokenRes.data?.access_token) {
@@ -286,6 +356,18 @@ async function startServer() {
         avatarUrl,
         playerUid: record.uid,
       });
+      if (verified.clientMode === 'native') {
+        const exchangeCode = createExchangeCode(sessionId, 'google');
+        res
+          .type('html')
+          .send(
+            renderOAuthCallbackHtml(true, 'google', undefined, {
+              clientMode: 'native',
+              exchangeCode,
+            })
+          );
+        return;
+      }
       res.cookie(SESSION_COOKIE_NAME, sessionId, {
         ...BASE_COOKIE_OPTIONS,
         maxAge: 14 * 24 * 60 * 60 * 1000,
@@ -294,7 +376,10 @@ async function startServer() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Google authentication failed. Please retry.';
       console.error('Google OAuth callback error:', err);
-      res.status(500).type('html').send(renderOAuthCallbackHtml(false, 'google', msg));
+      res
+        .status(500)
+        .type('html')
+        .send(renderOAuthCallbackHtml(false, 'google', msg, { clientMode: verified.clientMode }));
     }
   });
 
@@ -302,28 +387,37 @@ async function startServer() {
   app.get('/api/auth/facebook/url', (req, res) => {
     const appId = process.env['FACEBOOK_APP_ID'];
     const appSecret = process.env['FACEBOOK_APP_SECRET'];
+    const hint = getRequestOriginHint(req);
+    const redirectUri = getRedirectUri('/auth/facebook/callback', hint);
     if (!appId || !appSecret) {
       res.status(400).json({
         setupRequired: true,
         envVars: ['FACEBOOK_APP_ID', 'FACEBOOK_APP_SECRET'],
+        redirectUri,
         error: 'Facebook Login is not configured yet. Set FACEBOOK_APP_ID and FACEBOOK_APP_SECRET in Settings > Secrets.',
       });
       return;
     }
     const switchAccount = req.query['switchAccount'] === '1';
+    const clientMode: OAuthClientMode = req.query['client'] === 'native' ? 'native' : 'web';
     const linkUid =
       !switchAccount && typeof req.query['linkUid'] === 'string' ? req.query['linkUid'] : undefined;
-    const { state, nonce } = createOAuthState('facebook', linkUid);
-    res.cookie(STATE_COOKIE_NAME, nonce, {
-      httpOnly: true,
-      secure: true,
-      sameSite: 'none',
-      path: '/auth/facebook/callback',
-      maxAge: 10 * 60 * 1000,
+    const { state, nonce } = createOAuthState('facebook', linkUid, {
+      clientMode,
+      returnOrigin: req.headers.origin,
     });
+    if (clientMode === 'web') {
+      res.cookie(STATE_COOKIE_NAME, nonce, {
+        httpOnly: true,
+        secure: true,
+        sameSite: 'none',
+        path: '/auth/facebook/callback',
+        maxAge: 10 * 60 * 1000,
+      });
+    }
     const params = new URLSearchParams({
       client_id: appId,
-      redirect_uri: getRedirectUri('/auth/facebook/callback'),
+      redirect_uri: redirectUri,
       response_type: 'code',
       scope: 'public_profile,email',
       state,
@@ -331,7 +425,11 @@ async function startServer() {
     if (switchAccount) {
       params.set('auth_type', 'rerequest');
     }
-    res.json({ url: `https://www.facebook.com/v20.0/dialog/oauth?${params.toString()}` });
+    res.json({
+      url: `https://www.facebook.com/v20.0/dialog/oauth?${params.toString()}`,
+      redirectUri,
+      clientMode,
+    });
   });
 
   // 2b. Facebook OAuth Callback (both with and without trailing slash)
@@ -349,13 +447,17 @@ async function startServer() {
       path: '/auth/facebook/callback',
     });
 
-    const verified = consumeOAuthState('facebook', state, cookies[STATE_COOKIE_NAME]);
+    const hint = getRequestOriginHint(req);
+    const verified = consumeOAuthState('facebook', state, cookies[STATE_COOKIE_NAME], true);
     if (error || !code || !verified.ok) {
       const msg =
         error === 'access_denied'
           ? 'Facebook login was cancelled.'
           : errorDesc || error || 'Security check expired — please try Facebook login again.';
-      res.status(400).type('html').send(renderOAuthCallbackHtml(false, 'facebook', msg));
+      res
+        .status(400)
+        .type('html')
+        .send(renderOAuthCallbackHtml(false, 'facebook', msg, { clientMode: verified.clientMode }));
       return;
     }
 
@@ -365,7 +467,7 @@ async function startServer() {
       const tokenParams = new URLSearchParams({
         client_id: appId,
         client_secret: appSecret,
-        redirect_uri: getRedirectUri('/auth/facebook/callback'),
+        redirect_uri: getRedirectUri('/auth/facebook/callback', hint),
         code,
       });
       const tokenRes = await safeFetchJson<{
@@ -441,6 +543,18 @@ async function startServer() {
         avatarUrl,
         playerUid: record.uid,
       });
+      if (verified.clientMode === 'native') {
+        const exchangeCode = createExchangeCode(sessionId, 'facebook');
+        res
+          .type('html')
+          .send(
+            renderOAuthCallbackHtml(true, 'facebook', undefined, {
+              clientMode: 'native',
+              exchangeCode,
+            })
+          );
+        return;
+      }
       res.cookie(SESSION_COOKIE_NAME, sessionId, {
         ...BASE_COOKIE_OPTIONS,
         maxAge: 14 * 24 * 60 * 60 * 1000,
@@ -449,13 +563,43 @@ async function startServer() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Facebook authentication failed.';
       console.error('Facebook OAuth callback error:', err);
-      res.status(500).type('html').send(renderOAuthCallbackHtml(false, 'facebook', msg));
+      res
+        .status(500)
+        .type('html')
+        .send(renderOAuthCallbackHtml(false, 'facebook', msg, { clientMode: verified.clientMode }));
     }
   });
 
+  // One-time exchange endpoint for Android APK / native external-browser OAuth
+  app.post('/api/auth/exchange', (req, res) => {
+    const code = typeof req.body?.code === 'string' ? req.body.code : undefined;
+    const exchanged = consumeExchangeCode(code);
+    if (!exchanged) {
+      res.status(400).json({ error: 'Invalid or expired sign-in code. Please retry login.' });
+      return;
+    }
+    const session = getOAuthSession(exchanged.sessionId);
+    if (!session) {
+      res.status(401).json({ error: 'Authentication session expired. Please retry login.' });
+      return;
+    }
+    const record = getAccountByUid(session.playerUid);
+    res.json({
+      ok: true,
+      sessionToken: exchanged.sessionId,
+      authenticated: true,
+      provider: session.provider,
+      email: session.email,
+      name: session.name,
+      avatarUrl: session.avatarUrl,
+      uid: session.playerUid,
+      linkedProviders: record?.linkedProviders ?? {},
+      restoredStats: record?.stats ?? null,
+    });
+  });
+
   app.get('/api/auth/status', (req, res) => {
-    const cookies = parseCookieHeader(req.headers.cookie);
-    const session = getOAuthSession(cookies[SESSION_COOKIE_NAME]);
+    const { session } = getAuthenticatedSession(req);
     if (!session) {
       res.json({ authenticated: false });
       return;
@@ -474,12 +618,13 @@ async function startServer() {
   });
 
   app.post('/api/auth/logout', (req, res) => {
-    if (!isAllowedRequestOrigin(req.headers.origin)) {
+    const hint = getRequestOriginHint(req);
+    const { token, viaBearer } = extractSessionToken(req);
+    if (!viaBearer && !isAllowedRequestOrigin(req.headers.origin, hint)) {
       res.status(403).json({ error: 'Forbidden origin' });
       return;
     }
-    const cookies = parseCookieHeader(req.headers.cookie);
-    deleteOAuthSession(cookies[SESSION_COOKIE_NAME]);
+    deleteOAuthSession(token);
     res.clearCookie(SESSION_COOKIE_NAME, BASE_COOKIE_OPTIONS);
     res.json({ ok: true });
   });
@@ -490,10 +635,10 @@ async function startServer() {
       res.status(400).json({ error: 'Missing player stats payload.' });
       return;
     }
-    const cookies = parseCookieHeader(req.headers.cookie);
-    const session = getOAuthSession(cookies[SESSION_COOKIE_NAME]);
+    const hint = getRequestOriginHint(req);
+    const { session, viaBearer } = getAuthenticatedSession(req);
     // Strict CSRF guard for SameSite=None session cookie
-    if (session && !isAllowedRequestOrigin(req.headers.origin)) {
+    if (session && !viaBearer && !isAllowedRequestOrigin(req.headers.origin, hint)) {
       res.status(403).json({ error: 'Forbidden origin' });
       return;
     }
@@ -531,12 +676,12 @@ async function startServer() {
   });
 
   app.post('/api/auth/unlink', (req, res) => {
-    if (!isAllowedRequestOrigin(req.headers.origin)) {
+    const hint = getRequestOriginHint(req);
+    const { session, viaBearer } = getAuthenticatedSession(req);
+    if (!viaBearer && !isAllowedRequestOrigin(req.headers.origin, hint)) {
       res.status(403).json({ error: 'Forbidden origin' });
       return;
     }
-    const cookies = parseCookieHeader(req.headers.cookie);
-    const session = getOAuthSession(cookies[SESSION_COOKIE_NAME]);
     const provider = req.body?.provider === 'facebook' ? 'facebook' : req.body?.provider === 'google' ? 'google' : null;
     if (!session || !provider) {
       res.status(400).json({ error: 'Not authenticated or invalid provider.' });
@@ -1017,6 +1162,11 @@ async function startServer() {
       activeRooms: rooms.size,
       graphicsProfile: 'Canvas 2D / 3D Quaternion Shading (OpenGL ES safe, Low-Fallback included)',
     });
+  });
+
+  // Always return JSON (never SPA HTML) for unknown /api/* routes
+  app.all('/api/*', (req, res) => {
+    res.status(404).json({ error: `API endpoint not found: ${req.method} ${req.originalUrl}` });
   });
 
   if (process.env.NODE_ENV !== 'production') {

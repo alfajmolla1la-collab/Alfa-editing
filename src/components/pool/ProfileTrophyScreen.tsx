@@ -43,13 +43,18 @@ import {
 import { exportProgressJson, formatChips, parseImportedProgress } from '../../services/poolStorage';
 import {
   AuthProviderId,
+  checkAuthServerHealth,
+  exchangeNativeAuthCode,
   fetchAuthProviders,
   fetchAuthStatus,
+  getStoredAuthServerUrl,
+  isNativeAppRuntime,
   isTrustedOAuthOrigin,
   logoutAuthSession,
   ProviderAvailability,
   recoverAccountByUid,
   requestOAuthUrl,
+  setStoredAuthServerUrl,
   syncStatsWithServer,
   unlinkOAuthProvider,
 } from '../../services/accountAuth';
@@ -93,7 +98,12 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
   const [customTab, setCustomTab] = useState<'none' | 'avatar' | 'banner' | 'frame'>('none');
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
   const [providers, setProviders] = useState<ProviderAvailability | null>(null);
-  const [authBusy, setAuthBusy] = useState<AuthProviderId | 'sync' | 'recover' | 'logout' | 'switch' | 'unlink' | null>(null);
+  const [serverChecking, setServerChecking] = useState(true);
+  const [serverUrlInput, setServerUrlInput] = useState(() => getStoredAuthServerUrl());
+  const [showServerConfig, setShowServerConfig] = useState(() => isNativeAppRuntime());
+  const [authBusy, setAuthBusy] = useState<
+    AuthProviderId | 'sync' | 'recover' | 'logout' | 'switch' | 'unlink' | 'retry' | null
+  >(null);
   const [authNotice, setAuthNotice] = useState<{ tone: 'ok' | 'error' | 'info'; text: string } | null>(null);
   const [authSessionActive, setAuthSessionActive] = useState(false);
   const [activeProvider, setActiveProvider] = useState<AuthProviderId | null>(null);
@@ -157,12 +167,61 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
   };
   applyStatusRef.current = applyAuthenticatedStatus;
 
+  const refreshServerConnection = async (showFeedback = false) => {
+    setServerChecking(true);
+    if (showFeedback) {
+      setAuthBusy('retry');
+      setAuthNotice(null);
+    }
+    const health = await checkAuthServerHealth();
+    const p = await fetchAuthProviders();
+    setProviders(p);
+    if (health.ok && p.reachable) {
+      const st = await fetchAuthStatus();
+      if (st.authenticated) {
+        setAuthSessionActive(true);
+        setActiveProvider(st.provider ?? null);
+        if (st.restoredStats && onRestoreMergedStats) {
+          onRestoreMergedStats(
+            {
+              ...st.restoredStats,
+              linkedProviders: st.linkedProviders ?? st.restoredStats.linkedProviders,
+            },
+            `${st.provider === 'facebook' ? 'Facebook' : 'Google'} cloud sync`
+          );
+        }
+      }
+      if (showFeedback) {
+        setAuthNotice({
+          tone: 'ok',
+          text: `Connected to authentication server (${p.apiBaseUrl}).`,
+        });
+      }
+    } else {
+      if (!isNativeAppRuntime()) {
+        setShowServerConfig(true);
+      }
+      if (showFeedback) {
+        setAuthNotice({
+          tone: 'error',
+          text: health.error || p.error || 'Could not reach the authentication server. Check your connection and retry.',
+        });
+      }
+    }
+    setServerChecking(false);
+    if (showFeedback) setAuthBusy(null);
+  };
+
   useEffect(() => {
     let alive = true;
-    fetchAuthProviders().then((p) => {
-      if (alive) setProviders(p);
-    });
-    fetchAuthStatus().then((st) => {
+    (async () => {
+      setServerChecking(true);
+      const p = await fetchAuthProviders();
+      if (!alive) return;
+      setProviders(p);
+      setServerChecking(false);
+      if (!p.reachable) return;
+      const st = await fetchAuthStatus();
       if (!alive) return;
       if (st.authenticated) {
         setAuthSessionActive(true);
@@ -177,11 +236,51 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
           );
         }
       }
-    });
+    })();
     return () => {
       alive = false;
     };
   }, [onRestoreMergedStats]);
+
+  // Listen for native Android deep-link return: com.alfa.editorpro://auth-callback?...
+  useEffect(() => {
+    const onNativeOAuth = async (event: Event) => {
+      const detail = (event as CustomEvent<{ url?: string }>).detail;
+      if (!detail?.url) return;
+      try {
+        const parsed = new URL(detail.url);
+        const provider: AuthProviderId =
+          parsed.searchParams.get('provider') === 'facebook' ? 'facebook' : 'google';
+        const status = parsed.searchParams.get('status');
+        const code = parsed.searchParams.get('code');
+        const errText = parsed.searchParams.get('error');
+        setAuthBusy(null);
+        if (status !== 'ok' || !code) {
+          setLastFailedAuth({ provider });
+          setAuthNotice({
+            tone: 'error',
+            text: errText || `${provider === 'facebook' ? 'Facebook' : 'Google'} login did not complete. Please retry.`,
+          });
+          return;
+        }
+        const exchanged = await exchangeNativeAuthCode(code);
+        if (!exchanged.ok) {
+          setLastFailedAuth({ provider });
+          setAuthNotice({
+            tone: 'error',
+            text: exchanged.error || 'Could not complete sign-in. Please retry.',
+          });
+          return;
+        }
+        await applyStatusRef.current?.(provider, true);
+      } catch {
+        setAuthBusy(null);
+        setAuthNotice({ tone: 'error', text: 'Invalid sign-in callback received. Please retry.' });
+      }
+    };
+    window.addEventListener('8bk:oauth-callback', onNativeOAuth);
+    return () => window.removeEventListener('8bk:oauth-callback', onNativeOAuth);
+  }, []);
 
   useEffect(() => {
     const onMessage = async (event: MessageEvent) => {
@@ -250,8 +349,16 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
     if (!res.url) {
       setAuthBusy(null);
       setLastFailedAuth({ provider, switchAccount: opts?.switchAccount });
-      const callbackUrl = `${window.location.origin}/auth/${provider}/callback`;
-      if (res.setupRequired && res.envVars) {
+      const callbackUrl =
+        res.redirectUri ||
+        `${providers?.serverOrigin || window.location.origin}/auth/${provider}/callback`;
+      if (res.networkError) {
+        setShowServerConfig(true);
+        setAuthNotice({
+          tone: 'error',
+          text: res.error || 'Could not reach the authentication server. Check your connection and retry.',
+        });
+      } else if (res.setupRequired && res.envVars) {
         setAuthNotice({
           tone: 'error',
           text: `${providerLabel} Login needs server secrets ${res.envVars.join(' & ')} and callback URL ${callbackUrl}`,
@@ -262,6 +369,16 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
           text: res.error || 'Sign-in unavailable right now. Please check your connection and retry.',
         });
       }
+      return;
+    }
+    if (res.clientMode === 'native') {
+      // Open in system browser so Google/Facebook OAuth works cleanly on Android APK
+      window.open(res.url, '_system');
+      setAuthBusy(null);
+      setAuthNotice({
+        tone: 'info',
+        text: `Finish ${providerLabel} sign-in in your browser to return to 8 Ball King automatically.`,
+      });
       return;
     }
     const popup = window.open(
@@ -885,14 +1002,38 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
               <div className="rounded-xl bg-[#181a33] border border-white/15 p-3 flex flex-col gap-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <div className="text-xs font-extrabold text-white">
-                      Account Login & Old Account Recovery
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-extrabold text-white">
+                        Account Login & Old Account Recovery
+                      </span>
+                      <span
+                        className={`text-[8.5px] px-1.5 py-0.5 rounded font-black uppercase ${
+                          serverChecking
+                            ? 'bg-white/10 text-white/70'
+                            : providers?.reachable
+                            ? 'bg-emerald-500/20 text-emerald-300'
+                            : 'bg-rose-500/25 text-rose-200'
+                        }`}
+                      >
+                        {serverChecking ? 'Checking…' : providers?.reachable ? 'Server Online' : 'Server Offline'}
+                      </span>
                     </div>
                     <div className="text-[10px] text-white/60">
                       Link Google or Facebook to keep your Permanent Player ID, coins, rings, and history safe.
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
+                    {!providers?.reachable && (
+                      <button
+                        type="button"
+                        disabled={authBusy !== null || serverChecking}
+                        onClick={() => refreshServerConnection(true)}
+                        className="flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/45 text-[10px] font-black text-rose-100 active:scale-95 transition disabled:opacity-50"
+                      >
+                        <RefreshCw className={`w-3 h-3 ${serverChecking ? 'animate-spin' : ''}`} />
+                        Retry Connection
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={authBusy !== null}
@@ -937,6 +1078,40 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
                   </div>
                 </div>
 
+                {/* Native APK / Offline Server URL Configuration */}
+                {(showServerConfig || (!serverChecking && providers && !providers.reachable)) && (
+                  <div className="rounded-lg bg-black/30 border border-white/15 p-2 flex flex-col gap-1.5">
+                    <div className="text-[9.5px] font-bold text-white/75">
+                      Authentication Server URL (HTTPS) — required for Android APK or external access
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <input
+                        type="url"
+                        placeholder="https://your-published-server.example"
+                        value={serverUrlInput}
+                        onChange={(e) => setServerUrlInput(e.target.value)}
+                        className="flex-1 min-w-[180px] rounded-lg bg-black/45 border border-white/15 px-2.5 py-1 text-[10px] font-mono text-white focus:outline-none focus:border-amber-400"
+                      />
+                      <button
+                        type="button"
+                        disabled={authBusy !== null || serverChecking}
+                        onClick={() => {
+                          const saved = setStoredAuthServerUrl(serverUrlInput);
+                          if (!saved.ok) {
+                            setAuthNotice({ tone: 'error', text: saved.error || 'Invalid server URL.' });
+                            return;
+                          }
+                          setServerUrlInput(saved.normalized);
+                          refreshServerConnection(true);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-amber-400/25 hover:bg-amber-400/40 border border-amber-300/45 text-[10px] font-black text-amber-100 active:scale-95 transition disabled:opacity-50"
+                      >
+                        Save & Connect
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {/* Real OAuth Provider Buttons */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <button
@@ -945,28 +1120,36 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
                     onClick={() => handleOAuthConnect('google')}
                     className="flex items-center justify-between px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/20 text-[11px] font-extrabold active:scale-95 transition disabled:opacity-55"
                   >
-                    <span className="flex items-center gap-2">
-                      <span className="w-5 h-5 rounded-full bg-white text-[#1e1e36] font-black text-[11px] flex items-center justify-center">
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span className="w-5 h-5 shrink-0 rounded-full bg-white text-[#1e1e36] font-black text-[11px] flex items-center justify-center">
                         G
                       </span>
-                      {stats.linkedProviders?.google
-                        ? `Google: ${stats.linkedProviders.google.email || 'Linked'}`
-                        : 'Sign in with Google'}
+                      <span className="truncate">
+                        {stats.linkedProviders?.google
+                          ? `Google: ${stats.linkedProviders.google.email || 'Connected'}`
+                          : 'Connect Google'}
+                      </span>
                     </span>
                     <span
-                      className={`text-[9px] px-1.5 py-0.5 rounded font-black ${
+                      className={`shrink-0 text-[9px] px-1.5 py-0.5 rounded font-black ${
                         stats.linkedProviders?.google
                           ? 'bg-emerald-500/25 text-emerald-300'
-                          : providers?.google.configured
+                          : !providers?.reachable
+                          ? 'bg-rose-500/25 text-rose-200'
+                          : providers.google.configured
                           ? 'bg-sky-500/25 text-sky-200'
                           : 'bg-amber-500/20 text-amber-200'
                       }`}
                     >
                       {stats.linkedProviders?.google
-                        ? 'Linked'
-                        : providers?.google.configured
+                        ? 'Connected'
+                        : !providers
+                        ? '…'
+                        : !providers.reachable
+                        ? 'Offline'
+                        : providers.google.configured
                         ? 'Ready'
-                        : 'Setup'}
+                        : 'Setup Needed'}
                     </span>
                   </button>
 
@@ -976,28 +1159,36 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
                     onClick={() => handleOAuthConnect('facebook')}
                     className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#1877F2]/25 hover:bg-[#1877F2]/40 border border-[#60A5FA]/40 text-[11px] font-extrabold active:scale-95 transition disabled:opacity-55"
                   >
-                    <span className="flex items-center gap-2">
-                      <span className="w-5 h-5 rounded-full bg-[#1877F2] text-white font-black text-[11px] flex items-center justify-center">
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span className="w-5 h-5 shrink-0 rounded-full bg-[#1877F2] text-white font-black text-[11px] flex items-center justify-center">
                         f
                       </span>
-                      {stats.linkedProviders?.facebook
-                        ? `Facebook: ${stats.linkedProviders.facebook.name || 'Linked'}`
-                        : 'Continue with Facebook'}
+                      <span className="truncate">
+                        {stats.linkedProviders?.facebook
+                          ? `Facebook: ${stats.linkedProviders.facebook.name || 'Connected'}`
+                          : 'Connect Facebook'}
+                      </span>
                     </span>
                     <span
-                      className={`text-[9px] px-1.5 py-0.5 rounded font-black ${
+                      className={`shrink-0 text-[9px] px-1.5 py-0.5 rounded font-black ${
                         stats.linkedProviders?.facebook
                           ? 'bg-emerald-500/25 text-emerald-300'
-                          : providers?.facebook.configured
+                          : !providers?.reachable
+                          ? 'bg-rose-500/25 text-rose-200'
+                          : providers.facebook.configured
                           ? 'bg-sky-500/25 text-sky-200'
                           : 'bg-amber-500/20 text-amber-200'
                       }`}
                     >
                       {stats.linkedProviders?.facebook
-                        ? 'Linked'
-                        : providers?.facebook.configured
+                        ? 'Connected'
+                        : !providers
+                        ? '…'
+                        : !providers.reachable
+                        ? 'Offline'
+                        : providers.facebook.configured
                         ? 'Ready'
-                        : 'Setup'}
+                        : 'Setup Needed'}
                     </span>
                   </button>
                 </div>
@@ -1050,18 +1241,31 @@ export const ProfileTrophyScreen: React.FC<ProfileTrophyScreenProps> = ({
                     }`}
                   >
                     <span className="min-w-0 break-words">{authNotice.text}</span>
-                    {authNotice.tone === 'error' && lastFailedAuth && authBusy === null && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleOAuthConnect(lastFailedAuth.provider, {
-                            switchAccount: lastFailedAuth.switchAccount,
-                          })
-                        }
-                        className="shrink-0 px-2 py-1 rounded bg-rose-500/30 hover:bg-rose-500/50 border border-rose-300/50 text-[9px] font-black text-white uppercase tracking-wide active:scale-95 transition"
-                      >
-                        Retry
-                      </button>
+                    {authNotice.tone === 'error' && authBusy === null && (
+                      <div className="shrink-0 flex items-center gap-1">
+                        {!providers?.reachable && (
+                          <button
+                            type="button"
+                            onClick={() => refreshServerConnection(true)}
+                            className="px-2 py-1 rounded bg-rose-500/30 hover:bg-rose-500/50 border border-rose-300/50 text-[9px] font-black text-white uppercase tracking-wide active:scale-95 transition"
+                          >
+                            Retry Connection
+                          </button>
+                        )}
+                        {lastFailedAuth && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleOAuthConnect(lastFailedAuth.provider, {
+                                switchAccount: lastFailedAuth.switchAccount,
+                              })
+                            }
+                            className="px-2 py-1 rounded bg-amber-500/30 hover:bg-amber-500/50 border border-amber-300/50 text-[9px] font-black text-white uppercase tracking-wide active:scale-95 transition"
+                          >
+                            Retry Login
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                 )}
