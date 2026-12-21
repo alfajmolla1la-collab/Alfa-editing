@@ -15,6 +15,9 @@ android {
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
+        if (!file('google-services.json').exists()) {
+            resValue "string", "default_web_client_id", "431608175861-c6nkit4etm9qud8kr05e01nr867ocfoi.apps.googleusercontent.com"
+        }
     }
     signingConfigs {
         release {

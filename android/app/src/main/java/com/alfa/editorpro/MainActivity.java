@@ -12,10 +12,16 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
+import com.google.firebase.FirebaseApp;
+import com.google.firebase.FirebaseOptions;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        ensureFirebaseInitialized();
         super.onCreate(savedInstanceState);
         // Lock gameplay activity to landscape (supports both left & right landscape rotation)
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
@@ -92,5 +98,43 @@ public class MainActivity extends BridgeActivity {
                 | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                 | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
         );
+    }
+
+    private void ensureFirebaseInitialized() {
+        try {
+            if (!FirebaseApp.getApps(this).isEmpty()) {
+                return;
+            }
+            InputStream is = getAssets().open("firebase-applet-config.json");
+            byte[] buffer = new byte[is.available()];
+            int read = is.read(buffer);
+            is.close();
+            if (read <= 0) {
+                return;
+            }
+            String json = new String(buffer, 0, read, StandardCharsets.UTF_8);
+            JSONObject obj = new JSONObject(json);
+            String apiKey = obj.optString("apiKey", "");
+            String appId = obj.optString("appId", "");
+            String projectId = obj.optString("projectId", "");
+            if (apiKey.isEmpty() || appId.isEmpty() || projectId.isEmpty()) {
+                return;
+            }
+            FirebaseOptions.Builder builder = new FirebaseOptions.Builder()
+                .setApiKey(apiKey)
+                .setApplicationId(appId)
+                .setProjectId(projectId);
+            String storageBucket = obj.optString("storageBucket", "");
+            if (!storageBucket.isEmpty()) {
+                builder.setStorageBucket(storageBucket);
+            }
+            String senderId = obj.optString("messagingSenderId", "");
+            if (!senderId.isEmpty()) {
+                builder.setGcmSenderId(senderId);
+            }
+            FirebaseApp.initializeApp(this, builder.build());
+        } catch (Exception ignored) {
+            // Never crash launch if optional fallback asset is unavailable; google-services.json takes precedence.
+        }
     }
 }

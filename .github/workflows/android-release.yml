@@ -106,17 +106,19 @@ jobs:
           echo "SHA-256: $SHA256"
           echo "Facebook Key Hash: $FB_KEY_HASH"
 
-      - name: Configure optional google-services.json from secret
+      - name: Configure optional google-services.json & fallback asset
         env:
           GOOGLE_SERVICES_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
         run: |
+          mkdir -p android/app/src/main/assets
+          cp firebase-applet-config.json android/app/src/main/assets/firebase-applet-config.json
           if [ -n "$GOOGLE_SERVICES_B64" ]; then
             echo "$GOOGLE_SERVICES_B64" | base64 -d > android/app/google-services.json
             echo "FIREBASE_ANDROID_CONFIG=present-from-secret" >> "$GITHUB_ENV"
             echo "Wrote android/app/google-services.json from repository secret."
           else
             echo "FIREBASE_ANDROID_CONFIG=missing-js-sdk-only" >> "$GITHUB_ENV"
-            echo "No GOOGLE_SERVICES_JSON_B64 secret set; building with Firebase JS SDK config (firebase-applet-config.json)."
+            echo "No GOOGLE_SERVICES_JSON_B64 secret set; building with native Google Sign-In + Firebase JS fallback config (firebase-applet-config.json)."
           fi
 
       - name: Build Signed Release APK & AAB

@@ -1,12 +1,16 @@
 import { Capacitor } from '@capacitor/core';
+import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 import {
   AuthProvider,
+  GoogleAuthProvider,
   User,
   getRedirectResult,
+  linkWithCredential,
   linkWithPopup,
   linkWithRedirect,
   onAuthStateChanged,
   signInAnonymously,
+  signInWithCredential,
   signInWithPopup,
   signInWithRedirect,
   signOut,
@@ -272,7 +276,22 @@ export function formatFirebaseAuthError(
       return { code, message: 'Too many sign-in attempts. Please wait a moment and retry.' };
     default: {
       const raw = errObj?.message || `${label} sign-in failed. Please retry.`;
-      return { code, message: raw };
+      const lower = raw.toLowerCase();
+      if (lower.includes('developer_error') || lower.includes('10:') || lower.includes('statuscode=10')) {
+        return {
+          code: code || 'DEVELOPER_ERROR_10',
+          setupRequired: true,
+          message: `Google Sign-In configuration mismatch (code 10). Register package com.alfa.editorpro and this APK's SHA-1 & SHA-256 fingerprints in Firebase Console (Project: ${firebaseConfig.projectId}), then rebuild with google-services.json.`,
+        };
+      }
+      if (lower.includes('cancel') || lower.includes('12501')) {
+        return {
+          code: code || 'auth/popup-closed-by-user',
+          message: `${label} sign-in was cancelled. Tap Retry to try again.`,
+        };
+      }
+      const withCode = code && !raw.includes(code) ? `[${code}] ${raw}` : raw;
+      return { code, message: withCode };
     }
   }
 }
@@ -565,8 +584,53 @@ export async function connectFirebaseProvider(
         !alreadyLinked
     );
 
-    if (isNativeAndroidRuntime()) {
-      // Capacitor Android WebView: use Firebase redirect flow (never fake login success).
+    if (isNativeAndroidRuntime() && provider === 'google') {
+      // Native Capacitor Android Google Sign-In: never opens /__/auth/handler or embedded WebView OAuth.
+      let nativeRes;
+      try {
+        nativeRes = await FirebaseAuthentication.signInWithGoogle({
+          skipNativeAuth: true,
+          useCredentialManager: true,
+        });
+      } catch (cmErr) {
+        const cmMsg = cmErr instanceof Error ? cmErr.message : String(cmErr);
+        const lower = cmMsg.toLowerCase();
+        const isCancel =
+          lower.includes('cancel') ||
+          lower.includes('12501') ||
+          lower.includes('dismiss');
+        const isDeveloperError =
+          lower.includes('10:') ||
+          lower.includes('statuscode=10') ||
+          lower.includes('developer_error');
+        if (isCancel || isDeveloperError) {
+          throw cmErr;
+        }
+        // Fallback once to classic GoogleSignInClient if Credential Manager has no credentials/is unsupported
+        nativeRes = await FirebaseAuthentication.signInWithGoogle({
+          skipNativeAuth: true,
+          useCredentialManager: false,
+        });
+      }
+
+      const idToken = nativeRes?.credential?.idToken;
+      if (!idToken) {
+        throw new Error(
+          `Native Google Sign-In returned no ID token. Verify package com.alfa.editorpro, SHA-1/SHA-256 fingerprints, and Web Client ID (${firebaseConfig.oAuthClientId}) in Firebase Console.`
+        );
+      }
+
+      const googleCredential = GoogleAuthProvider.credential(idToken);
+      if (shouldLink && current) {
+        const cred = await linkWithCredential(current, googleCredential);
+        user = cred.user;
+        linkedExisting = true;
+      } else {
+        const cred = await signInWithCredential(auth, googleCredential);
+        user = cred.user;
+      }
+    } else if (isNativeAndroidRuntime()) {
+      // Keep Facebook redirect flow unchanged until Meta native SDK App ID/Key Hash are configured.
       savePendingRedirect({
         provider,
         linkedExisting: shouldLink,
@@ -582,9 +646,7 @@ export async function connectFirebaseProvider(
         redirectStarted: true,
         linkedExisting: shouldLink,
       };
-    }
-
-    if (shouldLink && current) {
+    } else if (shouldLink && current) {
       const cred = await linkWithPopup(current, authProvider);
       user = cred.user;
       linkedExisting = true;
@@ -748,6 +810,9 @@ export async function unlinkFirebaseProvider(
 export async function signOutFirebase(): Promise<{ ok: boolean; error?: string }> {
   try {
     setGuestEnteredLocally(false);
+    if (isNativeAndroidRuntime()) {
+      await FirebaseAuthentication.signOut().catch(() => {});
+    }
     await signOut(auth);
     return { ok: true };
   } catch (error) {
